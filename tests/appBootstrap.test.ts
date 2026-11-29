@@ -50,15 +50,16 @@ jest.mock('../src/shared/middleware/authMiddleware', () => ({
   },
 }));
 
-import { startFastify } from '../src/index';
+process.env.PORT = '0';
+const { startFastify } = require('../src/index');
 
 describe('Express API bootstrap (src/index.ts)', () => {
   let app: any;
 
   beforeAll(async () => {
     process.env.ENABLE_BACKGROUND_JOBS = 'true';
-    app = await startFastify({ listen: false });
-  });
+    app = await startFastify({ listen: true });
+  }, 30000);
 
   afterAll(async () => {
     await app?.close();
