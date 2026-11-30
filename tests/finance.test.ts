@@ -1,10 +1,25 @@
-import request from 'supertest';
 import fastify from 'fastify';
 import financeRoutes from '../src/domains/billing/financeRoutes';
 
 jest.mock('@prisma/client', () => {
   const mPrismaClient = {
     quote: {
+      findFirst: jest.fn().mockResolvedValue({
+        id: 'mock-quote-id',
+        status: 'draft',
+        totalAmount: 250,
+        customerId: 'mock-customer-id',
+        propertyId: 'mock-property-id',
+        createdAt: new Date(),
+        customer: { user: { tenantId: 'mock-tenant-id' } }
+      }),
+      upsert: jest.fn().mockResolvedValue({
+        id: 'mock-quote-id',
+        status: 'accepted',
+        totalAmount: 250,
+        customerId: 'mock-customer-id',
+        propertyId: 'mock-property-id'
+      }),
       update: jest.fn().mockResolvedValue({
         id: 'mock-quote-id',
         status: 'accepted',
@@ -24,7 +39,6 @@ jest.mock('@prisma/client', () => {
 });
 
 let fastifyApp: ReturnType<typeof fastify>;
-let app: any;
 
 beforeAll(async () => {
   fastifyApp = fastify();
@@ -36,7 +50,6 @@ beforeAll(async () => {
   
   fastifyApp.register(financeRoutes, { prefix: '/api/v1/finance' });
   await fastifyApp.ready();
-  app = fastifyApp.server;
 });
 
 afterAll(async () => {
@@ -45,9 +58,13 @@ afterAll(async () => {
 
 describe('Finance API Controller', () => {
   it('PATCH /api/v1/finance/quotes/:id/accept - should accept quote and create job', async () => {
-    const res = await request(app).patch('/api/v1/finance/quotes/mock-quote-id/accept');
+    const res = await fastifyApp.inject({
+      method: 'PATCH',
+      url: '/api/v1/finance/quotes/mock-quote-id/accept'
+    });
     expect(res.statusCode).toEqual(200);
-    expect(res.body.quote.status).toBe('accepted');
-    expect(res.body.job.id).toBe('mock-job-id');
+    const body = JSON.parse(res.payload);
+    expect(body.quote.status).toBe('accepted');
+    expect(body.job.id).toBe('mock-job-id');
   });
 });

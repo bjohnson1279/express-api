@@ -2,47 +2,27 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { AuthRequest } from '../../shared/middleware/authMiddleware';
 import { PrismaClient } from '../../shared/database';
 import { syncToErp } from './erpIntegration';
+import { PrismaQuoteRepository } from '../../infrastructure/billing/PrismaQuoteRepository';
+import { PrismaInvoiceRepository } from '../../infrastructure/billing/PrismaInvoiceRepository';
+import { PrismaPaymentRepository } from '../../infrastructure/billing/PrismaPaymentRepository';
+import { AcceptQuoteUseCase } from '../../application/billing/AcceptQuoteUseCase';
+import { RecordPaymentUseCase } from '../../application/billing/RecordPaymentUseCase';
+import { GetFinancialReportUseCase } from '../../application/billing/GetFinancialReportUseCase';
 
 const prisma = new PrismaClient();
+const quoteRepo = new PrismaQuoteRepository(prisma);
+const invoiceRepo = new PrismaInvoiceRepository(prisma);
+const paymentRepo = new PrismaPaymentRepository(prisma);
+
+const acceptQuoteUseCase = new AcceptQuoteUseCase(quoteRepo, prisma);
+const recordPaymentUseCase = new RecordPaymentUseCase(invoiceRepo, paymentRepo);
+const getFinancialReportUseCase = new GetFinancialReportUseCase(prisma);
 
 export const getFinancialReport = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
-    const contracts = await prisma.serviceContract.findMany({
-      where: { status: 'active' }
-    });
-    
-    // Approximate MRR (Monthly Recurring Revenue)
-    let mrr = 0;
-    contracts.forEach(c => {
-      const amt = Number(c.recurringAmount || 0);
-      switch(c.cadence) {
-        case 'MONTHLY': mrr += amt; break;
-        case 'QUARTERLY': mrr += (amt / 3); break;
-        case 'SEMI_ANNUALLY': mrr += (amt / 6); break;
-        case 'ANNUALLY': mrr += (amt / 12); break;
-        case 'BI_MONTHLY': mrr += (amt / 2); break;
-      }
-    });
-
-    const commissions = await prisma.commission.findMany();
-    const totalCommissions = commissions.reduce((sum, c) => sum + Number(c.amount), 0);
-
-    const invoices = await prisma.invoice.findMany({
-      include: { job: { include: { customer: true } } }
-    });
-    const outstandingInvoices = invoices.filter(i => i.status === 'unpaid');
-
-    reply.send({
-      mrr,
-      arr: mrr * 12,
-      totalCommissions,
-      activeContractsCount: contracts.length,
-      // Mocking invoices for the report if the DB has none generated yet
-      outstandingInvoices: invoices.length > 0 ? outstandingInvoices : [
-        { id: 'mock-1', totalAmount: 150.0, status: 'unpaid', job: { customer: { name: 'Residential Client (John Doe)' } }, createdAt: new Date() },
-        { id: 'mock-2', totalAmount: 500.0, status: 'unpaid', job: { customer: { name: 'Commercial Client (Big Corp)' } }, createdAt: new Date() }
-      ]
-    });
+    const tenantId = ((req as any).user as any)?.tenantId;
+    const report = await getFinancialReportUseCase.execute(tenantId);
+    reply.send(report);
   } catch (error) {
     console.error(error);
     reply.status(500).send({ error: 'Internal server error' });
@@ -138,61 +118,33 @@ export const getQuotes = async (req: FastifyRequest, reply: FastifyReply) => {
   }
 };
 
-import { eventBus } from '../comms/eventBus';
-
 export const acceptQuote = async (req: AuthRequest, reply: FastifyReply) => {
   try {
     const { id } = (req.params as any);
     const tenantId = req.user?.tenantId!;
-    const quote = await prisma.quote.update({
-      where: { id },
-      data: { status: 'accepted' },
-      include: { customer: true }
-    });
-    
-    // Automatically generate a corresponding Job for the accepted quote
-    const newJob = await prisma.job.create({
-      data: {
-        tenantId: tenantId, 
-        customerId: quote.customerId,
-        propertyId: quote.propertyId,
-        status: 'draft'
-      }
-    });
-
-    // Publish event
-    eventBus.broadcast('quote_accepted', { quote, job: newJob }, (req as any).user.tenantId);
-
-    reply.send({ quote, job: newJob });
-  } catch (error) {
+    const result = await acceptQuoteUseCase.execute({ quoteId: id, tenantId });
+    reply.send(result);
+  } catch (error: any) {
     console.error(error);
-    reply.status(500).send({ error: 'Internal server error' });
+    reply.status(error.message?.includes('not found') ? 404 : 500).send({ error: error.message || 'Internal server error' });
   }
 };
 
 export const recordPayment = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     const { invoiceId, customerId, amount, method } = (req.body as any);
-    const payment = await prisma.payment.create({
-      data: {
-        invoiceId,
-        customerId,
-        amount,
-        method,
-        status: 'completed',
-        externalTransactionId: `mock-txn-${Date.now()}`
-      }
+    const tenantId = ((req as any).user as any)?.tenantId || '';
+    const payment = await recordPaymentUseCase.execute({
+      tenantId,
+      customerId,
+      amount: parseFloat(amount),
+      method,
+      invoiceId
     });
-    if (invoiceId) {
-      await prisma.invoice.update({
-        where: { id: invoiceId },
-        data: { status: 'paid' }
-      });
-    }
     reply.status(201).send(payment);
-  } catch (error) {
+  } catch (error: any) {
     console.error(error);
-    reply.status(500).send({ error: 'Internal server error' });
+    reply.status(400).send({ error: error.message || 'Payment operation failed' });
   }
 };
 

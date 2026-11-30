@@ -2,21 +2,32 @@ import PDFDocument from 'pdfkit';
 import { PrismaClient } from '../../shared/database';
 import fs from 'fs';
 import path from 'path';
+import { PrismaServiceAgreementRepository } from '../../infrastructure/sales/PrismaServiceAgreementRepository';
+import { GenerateAgreementUseCase } from '../../application/sales/GenerateAgreementUseCase';
+import { SignAgreementUseCase } from '../../application/sales/SignAgreementUseCase';
 
 const prisma = new PrismaClient();
+const agreementRepo = new PrismaServiceAgreementRepository(prisma);
+const generateAgreementUseCase = new GenerateAgreementUseCase(agreementRepo);
+const signAgreementUseCase = new SignAgreementUseCase(agreementRepo, prisma);
 
 export class AgreementService {
-  public async generateAgreement(tenantId: string, customerId: string, propertyId: string, cadence: any, recurringAmount: number, startDate: Date) {
-    const agreement = await prisma.serviceAgreement.create({
-      data: {
-        tenantId,
-        customerId,
-        propertyId,
-        cadence,
-        recurringAmount,
-        startDate,
-        status: 'draft'
-      }
+  public async generateAgreement(
+    tenantId: string,
+    customerId: string,
+    propertyId: string,
+    cadence: any,
+    recurringAmount: number,
+    startDate: Date
+  ) {
+    // Execute DDD Use Case
+    const agreement = await generateAgreementUseCase.execute({
+      tenantId,
+      customerId,
+      propertyId,
+      cadence,
+      recurringAmount,
+      startDate
     });
 
     const pdfPath = path.join(process.cwd(), `uploads/agreements/${agreement.id}.pdf`);
@@ -39,57 +50,23 @@ export class AgreementService {
     doc.text(`Start Date: ${startDate.toISOString()}`);
     doc.end();
 
-    const updatedAgreement = await prisma.serviceAgreement.update({
-      where: { id: agreement.id },
-      data: { pdfUrl: `/uploads/agreements/${agreement.id}.pdf` }
-    });
+    agreement.setPdfUrl(`/uploads/agreements/${agreement.id}.pdf`);
+    await agreementRepo.save(agreement);
 
-    return updatedAgreement;
+    return await prisma.serviceAgreement.findUnique({
+      where: { id: agreement.id }
+    });
   }
 
   public async signAgreement(agreementId: string, signatureSvg: string) {
-    const agreement = await prisma.serviceAgreement.findUnique({
-      where: { id: agreementId }
+    // Execute DDD Use Case enforcing domain invariants
+    const { agreement } = await signAgreementUseCase.execute({
+      agreementId,
+      signatureSvg
     });
 
-    if (!agreement) {
-      throw new Error('Agreement not found');
-    }
-
-    // Auto-create service contract and job
-    const contract = await prisma.serviceContract.create({
-      data: {
-        tenantId: agreement.tenantId,
-        customerId: agreement.customerId,
-        propertyId: agreement.propertyId,
-        cadence: agreement.cadence,
-        startDate: agreement.startDate,
-        recurringAmount: agreement.recurringAmount,
-        status: 'active'
-      }
+    return await prisma.serviceAgreement.findUnique({
+      where: { id: agreement.id }
     });
-
-    await prisma.job.create({
-      data: {
-        tenantId: agreement.tenantId,
-        customerId: agreement.customerId,
-        propertyId: agreement.propertyId,
-        contractId: contract.id,
-        status: 'draft',
-        scheduledStart: agreement.startDate
-      }
-    });
-
-    const updatedAgreement = await prisma.serviceAgreement.update({
-      where: { id: agreementId },
-      data: {
-        status: 'signed',
-        signatureSvg,
-        signedAt: new Date(),
-        contractId: contract.id
-      }
-    });
-
-    return updatedAgreement;
   }
 }

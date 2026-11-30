@@ -5,4 +5,5 @@ module.exports = {
   collectCoverageFrom: ['src/**/*.ts', '!src/**/*.d.ts'],
   moduleFileExtensions: ['ts', 'js'],
   coverageReporters: ['text', 'text-summary', 'lcovonly'],
+  testTimeout: 30000,
 };

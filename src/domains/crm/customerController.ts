@@ -1,8 +1,14 @@
 import { SessionActor } from '../../shared/auth/session';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { PrismaClient } from '../../shared/database';
+import { PrismaCustomerRepository } from '../../infrastructure/crm/PrismaCustomerRepository';
+import { UpdateCustomerPreferencesUseCase } from '../../application/crm/UpdateCustomerPreferencesUseCase';
+import { GetCustomerProfileUseCase } from '../../application/crm/GetCustomerProfileUseCase';
 
 const prisma = new PrismaClient();
+const customerRepository = new PrismaCustomerRepository(prisma);
+const updatePreferencesUseCase = new UpdateCustomerPreferencesUseCase(customerRepository);
+const getCustomerProfileUseCase = new GetCustomerProfileUseCase(customerRepository);
 
 export const getCustomers = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
@@ -56,8 +62,10 @@ export const getCustomer = async (req: FastifyRequest, reply: FastifyReply) => {
 export const getPreferences = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     const { id } = (req.params as any);
-    const owned = await prisma.customer.findFirst({ where: { id, user: { tenantId: ((req as any).user as SessionActor).tenantId } }, select: { id: true } });
-    if (!owned) return reply.status(404).send({ error: 'Not found' });
+    const tenantId = ((req as any).user as SessionActor).tenantId;
+    const customer = await customerRepository.findById(id, tenantId);
+    if (!customer) return reply.status(404).send({ error: 'Not found' });
+
     let prefs = await prisma.notificationPreference.findUnique({
       where: { customerId: id }
     });
@@ -76,39 +84,23 @@ export const getPreferences = async (req: FastifyRequest, reply: FastifyReply) =
 export const updatePreferences = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     const { id } = (req.params as any);
-    const owned = await prisma.customer.findFirst({ where: { id, user: { tenantId: ((req as any).user as SessionActor).tenantId } }, select: { id: true } });
+    const tenantId = ((req as any).user as SessionActor).tenantId;
+    const owned = await prisma.customer.findFirst({ where: { id, user: { tenantId } }, select: { id: true } });
     if (!owned) return reply.status(404).send({ error: 'Not found' });
-    const { smsEnabled, emailEnabled, voiceEnabled, pushEnabled, quietHoursStart, quietHoursEnd } = (req.body as any);
-    
-    // Check if opting out
-    let optOutTimestamp = undefined;
-    if (smsEnabled === false && emailEnabled === false) {
-      optOutTimestamp = new Date();
-    } else if (smsEnabled === true || emailEnabled === true) {
-      optOutTimestamp = null;
-    }
 
-    const prefs = await prisma.notificationPreference.upsert({
-      where: { customerId: id },
-      update: {
-        smsEnabled,
-        emailEnabled,
-        voiceEnabled,
-        pushEnabled,
-        quietHoursStart,
-        quietHoursEnd,
-        ...(optOutTimestamp !== undefined && { optOutTimestamp })
-      },
-      create: {
-        customerId: id,
-        smsEnabled: smsEnabled ?? true,
-        emailEnabled: emailEnabled ?? true,
-        voiceEnabled: voiceEnabled ?? false,
-        pushEnabled: pushEnabled ?? false,
-        quietHoursStart,
-        quietHoursEnd,
-        optOutTimestamp: (smsEnabled === false && emailEnabled === false) ? new Date() : null
-      }
+    const body = req.body as any;
+    // Execute DDD Use Case enforcing domain opt-out invariants inside Customer aggregate root
+    await updatePreferencesUseCase.execute(id, tenantId, {
+      smsEnabled: body.smsEnabled,
+      emailEnabled: body.emailEnabled,
+      voiceEnabled: body.voiceEnabled,
+      pushEnabled: body.pushEnabled,
+      quietHoursStart: body.quietHoursStart,
+      quietHoursEnd: body.quietHoursEnd
+    });
+
+    const prefs = await prisma.notificationPreference.findUnique({
+      where: { customerId: id }
     });
     reply.send(prefs);
   } catch (error) {

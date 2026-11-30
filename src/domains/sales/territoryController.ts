@@ -1,50 +1,16 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { PrismaClient } from '../../shared/database';
+import { PrismaTerritoryRepository } from '../../infrastructure/sales/PrismaTerritoryRepository';
+import { GetTerritoriesUseCase } from '../../application/sales/GetTerritoriesUseCase';
 
 const prisma = new PrismaClient();
+const territoryRepo = new PrismaTerritoryRepository(prisma);
+const getTerritoriesUseCase = new GetTerritoriesUseCase(territoryRepo, prisma);
 
 export const getTerritories = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     const tenantId = (req as any).user?.tenantId || '00000000-0000-0000-0000-000000000000';
-    const territories = await prisma.territory.findMany({
-      where: { tenantId },
-      include: {
-        assignedRep: {
-          select: { id: true, email: true, role: true }
-        },
-        canvassPins: {
-          select: { id: true, status: true, isDoNotKnock: true }
-        },
-        doNotKnockRecords: true
-      },
-      orderBy: { createdAt: 'desc' }
-    });
-
-    const enriched = territories.map(t => {
-      const totalPins = t.canvassPins.length;
-      const pitched = t.canvassPins.filter(p => p.status === 'PITCHED').length;
-      const sold = t.canvassPins.filter(p => p.status === 'SOLD').length;
-      const notHome = t.canvassPins.filter(p => p.status === 'NOT_HOME').length;
-      const notInterested = t.canvassPins.filter(p => p.status === 'NOT_INTERESTED').length;
-      const dnkCount = t.canvassPins.filter(p => p.isDoNotKnock).length + t.doNotKnockRecords.length;
-      const conversionRate = pitched > 0 ? Math.round((sold / pitched) * 100) : 0;
-      const penetrationRate = totalPins > 0 ? Math.round((sold / totalPins) * 100) : 0;
-
-      return {
-        ...t,
-        stats: {
-          totalPins,
-          pitched,
-          sold,
-          notHome,
-          notInterested,
-          dnkCount,
-          conversionRate,
-          penetrationRate
-        }
-      };
-    });
-
+    const enriched = await getTerritoriesUseCase.execute(tenantId);
     reply.send(enriched);
   } catch (error) {
     console.error('Error fetching territories:', error);
