@@ -62,6 +62,7 @@ import { verifyToken, requireRole } from './shared/middleware/authMiddleware';
 import { apiLimiter } from './shared/middleware/rateLimiter';
 import { usageMetering } from './shared/middleware/usageMetering';
 import { auditMiddleware } from './shared/middleware/auditMiddleware';
+import auditLogRoutes from './shared/auditLogRoutes';
 
 dotenv.config();
 
@@ -180,6 +181,7 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
   fastify.register(async (app) => {
     app.addHook('onRequest', verifyToken);
     app.register(analyticsRoutes, { prefix: '/analytics' });
+    app.register(auditLogRoutes, { prefix: '/audit-logs' });
   }, { prefix: '/api/v1' });
 
   // Health Check
