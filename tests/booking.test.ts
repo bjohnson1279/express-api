@@ -2,6 +2,14 @@ jest.mock('@prisma/client', () => {
   const mPrismaClient = {
     job: {
       create: jest.fn(),
+      count: jest.fn(),
+      findMany: jest.fn(),
+    },
+    serviceContract: {
+      count: jest.fn(),
+    },
+    technician: {
+      count: jest.fn(),
     },
   };
   return { PrismaClient: jest.fn(() => mPrismaClient) };
@@ -52,6 +60,23 @@ describe('Booking API Controller', () => {
       ]);
     });
 
+    it('should mark overlapping slots unavailable when technician capacity is full', async () => {
+      prisma.technician.count.mockResolvedValue(1);
+      prisma.job.findMany.mockResolvedValue([
+        { scheduledStart: '2026-10-15T10:00:00.000Z', scheduledEnd: '2026-10-15T12:00:00.000Z' },
+      ]);
+
+      const res = await request(app).get('/api/v1/booking/slots?date=2026-10-15');
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual([
+        { time: '08:00', available: true },
+        { time: '10:00', available: false },
+        { time: '12:00', available: true },
+        { time: '14:00', available: true },
+      ]);
+    });
+
     it('should return 400 when date query parameter is missing', async () => {
       const res = await request(app).get('/api/v1/booking/slots');
 
@@ -61,7 +86,7 @@ describe('Booking API Controller', () => {
   });
 
   describe('POST /api/v1/booking', () => {
-    it('should successfully create a new booking/job', async () => {
+    it('should auto-approve booking as scheduled for repeat customers', async () => {
       const bookingData = {
         tenantId: 'tenant-123',
         customerId: 'cust-456',
@@ -80,12 +105,13 @@ describe('Booking API Controller', () => {
         scheduledEnd: '2026-10-15T12:00:00.000Z',
       };
 
+      prisma.job.count.mockResolvedValue(2);
       prisma.job.create.mockResolvedValue(createdJob);
 
       const res = await request(app).post('/api/v1/booking').send(bookingData);
 
       expect(res.statusCode).toBe(201);
-      expect(res.body).toEqual(createdJob);
+      expect(res.body).toEqual({ ...createdJob, autoApproved: true });
       expect(prisma.job.create).toHaveBeenCalledWith({
         data: {
           tenantId: 'tenant-123',
@@ -95,6 +121,36 @@ describe('Booking API Controller', () => {
           scheduledStart: new Date('2026-10-15T10:00:00Z'),
           scheduledEnd: new Date('2026-10-15T12:00:00Z'),
         },
+      });
+    });
+
+    it('should create draft booking pending confirmation for new customers', async () => {
+      const bookingData = {
+        tenantId: 'tenant-123',
+        customerId: 'cust-new',
+        propertyId: 'prop-789',
+        date: '2026-10-15',
+        time: '10:00',
+      };
+
+      const createdJob = {
+        id: 'job-2',
+        ...bookingData,
+        status: 'draft',
+        scheduledStart: '2026-10-15T10:00:00.000Z',
+        scheduledEnd: '2026-10-15T12:00:00.000Z',
+      };
+
+      prisma.job.count.mockResolvedValue(0);
+      prisma.serviceContract.count.mockResolvedValue(0);
+      prisma.job.create.mockResolvedValue(createdJob);
+
+      const res = await request(app).post('/api/v1/booking').send(bookingData);
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body).toEqual({ ...createdJob, autoApproved: false });
+      expect(prisma.job.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ status: 'draft' }),
       });
     });
 
