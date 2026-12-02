@@ -4,3 +4,7 @@ __pycache__/
 .env
 .venv
 
+dist/
+coverage/
+coverage-audit/
+*.log
