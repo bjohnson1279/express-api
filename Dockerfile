@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:24-alpine
 
 RUN apk add --no-cache openssl
 
@@ -6,7 +6,7 @@ WORKDIR /app
 
 # Install dependencies first for layer caching
 COPY package.json package-lock.json* ./
-RUN npm install
+RUN npm ci
 
 # Copy Prisma schema and generate client
 COPY prisma ./prisma/
