@@ -39,6 +39,7 @@ import { startHealthScoreCron } from './domains/crm/HealthScoreCron';
 
 // Domain: Communications
 import twilioRoutes from './domains/comms/twilioRoutes';
+import unsubscribeRoutes from './domains/comms/unsubscribeRoutes';
 import eventRoutes from './domains/comms/eventRoutes';
 import chatRoutes from './domains/comms/chatRoutes';
 import { startNotificationCron } from './domains/comms/NotificationCron';
@@ -90,6 +91,7 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
       route === '/api/v1/health' ||
       route === '/api/v1/auth/login' ||
       route.startsWith('/api/webhooks/twilio') ||
+      route === '/api/v1/public/unsubscribe' ||
       route === '/api/webhooks/stripe' ||
       route === '/api/v1/webhooks/stripe'
     ) return;
@@ -147,6 +149,7 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
 
   // === Communications & Billing Webhooks ===
   fastify.register(twilioRoutes, { prefix: '/api/webhooks/twilio' });
+  fastify.register(unsubscribeRoutes, { prefix: '/api/v1/public/unsubscribe' });
   fastify.post('/api/webhooks/stripe', stripeWebhook);
   fastify.post('/api/v1/webhooks/stripe', stripeWebhook);
   fastify.register(eventRoutes, { prefix: '/api/events' });
