@@ -1,5 +1,6 @@
 import { callbackActor, CallbackError, CallbackActor } from '../crm/callbackService';
 import { PrismaClient } from '../../shared/database';
+import { queuePostServiceSurvey } from '../crm/postServiceSurvey';
 const prisma = new PrismaClient();
 export { callbackActor, CallbackError };
 export function normalizeJobBody(body: Record<string, any> = {}) {
@@ -12,7 +13,10 @@ export async function jobCommand(actor: CallbackActor, action: string, body: Rec
     const rows = ['list','calendar'].includes(action)
       ? await prisma.$queryRaw<{result:any}[]>`SELECT job_page(${action}::text,${actor.tenantId}::uuid,${actor.id}::uuid,${payload}::jsonb) AS result`
       : await prisma.$queryRaw<{result:any}[]>`SELECT job_api(${action}::text,${actor.tenantId}::uuid,${actor.id}::uuid,${payload}::jsonb) AS result`;
-    return rows[0].result;
+    const result = rows[0].result;
+    // Feature #20: a job that this call completed gets its post-service survey.
+    if (['update','clock_out'].includes(action) && result?.status==='completed') await queuePostServiceSurvey(result.id);
+    return result;
   } catch (error: any) {
     const code=error?.meta?.code;
     const status=({P0400:400,P0401:401,P0403:403,P0404:404,P0409:409} as Record<string,number>)[code] || (['22P02','22007','23502','23514'].includes(code)?400:500);

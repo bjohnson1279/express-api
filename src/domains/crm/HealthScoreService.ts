@@ -1,4 +1,5 @@
 import { PrismaClient } from '../../shared/database';
+import { customerNpsSignal } from './postServiceSurvey';
 
 const prisma = new PrismaClient();
 
@@ -50,6 +51,13 @@ export class HealthScoreService {
     } else {
       score -= 10;
       factors['inactivity'] = { reason: 'no_completed_jobs', deduction: 10 };
+    }
+
+    // 3. Customer sentiment (Feature #20): latest NPS answer in the last year
+    const nps = await customerNpsSignal(customerId);
+    if (nps) {
+      score += nps.adjustment;
+      factors['nps'] = nps;
     }
 
     // Ensure score is between 0 and 100
