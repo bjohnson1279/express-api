@@ -70,6 +70,13 @@ dotenv.config();
 const fastify = fastifyLib({ logger: true, trustProxy: true });
 const port = process.env.PORT || 8000;
 
+// Every route this server registers, so scripts/dump-routes.ts can check them
+// against the shared OpenAPI contract (shared/contracts/openapi.yaml).
+export const registeredRoutes: { method: string; url: string }[] = [];
+fastify.addHook('onRoute', (route) => {
+  for (const method of [route.method].flat()) registeredRoutes.push({ method: String(method), url: route.url });
+});
+
 export async function startFastify(options: { listen?: boolean } = { listen: true }) {
   await verifyDatabaseRoles();
   fastify.addHook('onRequest', (req, reply, done) => databaseContext.run({ jwt: req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined }, done));
