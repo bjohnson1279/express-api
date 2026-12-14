@@ -1,5 +1,6 @@
 import twilio from 'twilio';
 import nodemailer, { Transporter } from 'nodemailer';
+import { buildUnsubscribeUrl, listUnsubscribeHeaders } from './optOut';
 
 export class NotificationService {
   private twilioClient: twilio.Twilio;
@@ -60,14 +61,23 @@ export class NotificationService {
     }
   }
 
-  async sendEmail(to: string, subject: string, text: string, html?: string) {
+  /**
+   * Sends an email. Pass customerId for any email to a customer: it adds the
+   * one-click List-Unsubscribe headers (RFC 8058) and an unsubscribe footer.
+   */
+  async sendEmail(to: string, subject: string, text: string, html?: string, options: { customerId?: string } = {}) {
     try {
+      const headers = options.customerId ? listUnsubscribeHeaders(options.customerId) : null;
+      const unsubscribeUrl = options.customerId ? buildUnsubscribeUrl(options.customerId) : null;
       const info = await this.transporter.sendMail({
         from: `"Servicing CRM" <${process.env.SMTP_FROM || 'noreply@crm.local'}>`,
         to,
         subject,
-        text,
-        html,
+        text: unsubscribeUrl ? `${text}\n\n--\nUnsubscribe from these emails: ${unsubscribeUrl}` : text,
+        html: html && unsubscribeUrl
+          ? `${html}<p style="font-size:12px;color:#6b7280"><a href="${unsubscribeUrl}">Unsubscribe from these emails</a></p>`
+          : html,
+        ...(headers ? { headers } : {}),
       });
       return { success: true, messageId: info.messageId };
     } catch (error) {

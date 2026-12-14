@@ -57,7 +57,9 @@ export function startNotificationCron() {
               await notificationService.sendEmail(
                 notification.contactTarget,
                 'Servicing CRM Update',
-                notification.messageContent
+                notification.messageContent,
+                undefined,
+                { customerId: notification.customerId }
               );
             } else { skipped = true; }
           }
