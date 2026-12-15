@@ -190,6 +190,24 @@ export const recordChemicalApplication = async (req: AuthRequest, reply: Fastify
 };
 
 // EPA Compliance & Chemical Usage Report
+export const getChemicalLogs = async (req: AuthRequest, reply: FastifyReply) => {
+  try {
+    const { jobId, technicianId } = (req.query as any) || {};
+    const where: any = { job: { tenantId: req.user?.tenantId } };
+    if (jobId) where.jobId = String(jobId);
+    if (technicianId) where.technicianId = String(technicianId);
+    const logs = await prisma.chemicalApplicationLog.findMany({
+      where,
+      orderBy: { appliedAt: 'desc' },
+      include: { job: true, technician: true, inventoryItem: true },
+    });
+    reply.send(logs);
+  } catch (error) {
+    console.error(error);
+    reply.status(500).send({ error: 'Internal server error' });
+  }
+};
+
 export const getEpaComplianceReport = async (req: AuthRequest, reply: FastifyReply) => {
   try {
     const { startDate, endDate } = (req.query as any);
