@@ -6,6 +6,7 @@ import {
   getPurchaseOrders, 
   createPurchaseOrder,
   recordChemicalApplication,
+  getChemicalLogs,
   getEpaComplianceReport
 } from './inventoryController';
 
@@ -21,6 +22,7 @@ fastify.post('/orders', createPurchaseOrder);
 fastify.post('/purchase-orders', createPurchaseOrder);
 
 // Chemical logging & EPA Compliance
+fastify.get('/chemical-logs', getChemicalLogs);
 fastify.post('/chemical-logs', recordChemicalApplication);
 fastify.get('/epa-report', getEpaComplianceReport);
 
