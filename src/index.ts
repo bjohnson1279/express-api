@@ -34,6 +34,7 @@ import commercialRoutes from './domains/crm/commercialRoutes';
 import catalogRoutes from './domains/crm/catalogRoutes';
 import playbookRoutes from './domains/crm/playbookRoutes';
 import safetyRoutes from './domains/crm/safetyRoutes';
+import visitCalendarRoutes from './domains/crm/visitCalendarRoutes';
 import propertyRoutes from './domains/crm/propertyRoutes';
 import surveyRoutes from './domains/crm/surveyRoutes';
 import { startHealthScoreCron } from './domains/crm/HealthScoreCron';
@@ -154,6 +155,7 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
     fastify.register(catalogRoutes, { prefix: '/api/v1/catalog' });
     fastify.register(playbookRoutes, { prefix: '/api/v1/playbooks' });
     fastify.register(safetyRoutes, { prefix: '/api/v1/safety' });
+    fastify.register(visitCalendarRoutes, { prefix: '/api/v1/visit-calendar' });
   fastify.register(surveyRoutes, { prefix: '/api/v1/surveys' });
 
   // === Communications & Billing Webhooks ===
