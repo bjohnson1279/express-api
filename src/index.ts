@@ -38,12 +38,14 @@ import safetyRoutes from './domains/crm/safetyRoutes';
 import inventoryScanRoutes from './domains/crm/inventoryScanRoutes';
 import pricingRoutes from './domains/crm/pricingRoutes';
 import { fleetRoutes, triageRoutes, voipRoutes, offlineSyncRoutes } from './domains/crm/phase9Routes';
+import visitCalendarRoutes from './domains/crm/visitCalendarRoutes';
 import propertyRoutes from './domains/crm/propertyRoutes';
 import surveyRoutes from './domains/crm/surveyRoutes';
 import { startHealthScoreCron } from './domains/crm/HealthScoreCron';
 
 // Domain: Communications
 import twilioRoutes from './domains/comms/twilioRoutes';
+import unsubscribeRoutes from './domains/comms/unsubscribeRoutes';
 import eventRoutes from './domains/comms/eventRoutes';
 import chatRoutes from './domains/comms/chatRoutes';
 import { startNotificationCron } from './domains/comms/NotificationCron';
@@ -73,6 +75,13 @@ dotenv.config();
 
 const fastify = fastifyLib({ logger: true, trustProxy: true });
 const port = process.env.PORT || 8000;
+
+// Every route this server registers, so scripts/dump-routes.ts can check them
+// against the shared OpenAPI contract (shared/contracts/openapi.yaml).
+export const registeredRoutes: { method: string; url: string }[] = [];
+fastify.addHook('onRoute', (route) => {
+  for (const method of [route.method].flat()) registeredRoutes.push({ method: String(method), url: route.url });
+});
 
 export async function startFastify(options: { listen?: boolean } = { listen: true }) {
   await verifyDatabaseRoles();
@@ -117,6 +126,7 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
       route === '/api/docs' ||
       route.startsWith('/api/docs/') ||
       route.startsWith('/api/webhooks/twilio') ||
+      route === '/api/v1/public/unsubscribe' ||
       route === '/api/webhooks/stripe' ||
       route === '/api/v1/webhooks/stripe'
     ) return;
@@ -177,10 +187,12 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
     fastify.register(triageRoutes, { prefix: '/api/v1/triage' });
     fastify.register(voipRoutes, { prefix: '/api/v1/voip' });
     fastify.register(offlineSyncRoutes, { prefix: '/api/v1/offline-sync' });
+    fastify.register(visitCalendarRoutes, { prefix: '/api/v1/visit-calendar' });
   fastify.register(surveyRoutes, { prefix: '/api/v1/surveys' });
 
   // === Communications & Billing Webhooks ===
   fastify.register(twilioRoutes, { prefix: '/api/webhooks/twilio' });
+  fastify.register(unsubscribeRoutes, { prefix: '/api/v1/public/unsubscribe' });
   fastify.post('/api/webhooks/stripe', stripeWebhook);
   fastify.post('/api/v1/webhooks/stripe', stripeWebhook);
   fastify.register(eventRoutes, { prefix: '/api/events' });

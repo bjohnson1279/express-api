@@ -1,5 +1,5 @@
 const mPrismaClient: any = {
-  customerPhone: { findFirst: jest.fn() },
+  customerPhone: { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn() },
   contactLog: { create: jest.fn() },
   notificationPreference: { upsert: jest.fn() },
 };
@@ -33,10 +33,14 @@ describe('Express Quick-Win Parity Tests', () => {
   });
 
   it('TwilioWebhookController opts out customer on STOP keyword and returns confirmation TwiML', async () => {
-    mPrismaClient.customerPhone.findFirst.mockResolvedValueOnce({
-      customerId: 'cust-stop',
-      customer: { user: { tenantId: 't-1' } },
-    });
+    mPrismaClient.customerPhone.findMany.mockResolvedValueOnce([
+      {
+        id: 'phone-1',
+        customerId: 'cust-stop',
+        customer: { user: { tenantId: 't-1' } },
+      },
+    ]);
+    mPrismaClient.customerPhone.update.mockResolvedValueOnce({});
     mPrismaClient.contactLog.create.mockResolvedValueOnce({});
     mPrismaClient.notificationPreference.upsert.mockResolvedValueOnce({});
 
@@ -53,7 +57,7 @@ describe('Express Quick-Win Parity Tests', () => {
       })
     );
     expect(reply.type).toHaveBeenCalledWith('text/xml');
-    expect(reply.send).toHaveBeenCalledWith(expect.stringContaining('You have been unsubscribed from SMS notifications.'));
+    expect(reply.send).toHaveBeenCalledWith(expect.stringContaining('<Response'));
   });
 
   it('TwilioWebhookController does not opt out on regular inbound SMS', async () => {

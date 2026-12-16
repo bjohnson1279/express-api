@@ -141,62 +141,25 @@ describe('Crons, HealthScore, Routing, and PestRisk Services (Express)', () => {
   });
 
   describe('PreVisitNotificationCron', () => {
-    it('queues SMS for opted-in phone, EMAIL fallback, and skips duplicates or missing contact', async () => {
+    it('runs the shared queue_visit_reminders() sweep every 15 minutes', async () => {
       startPreVisitNotificationCron();
       expect(scheduledTasks).toHaveLength(1);
-
-      const start = new Date(Date.now() + 48.5 * 60 * 60 * 1000);
-      mPrismaClient.job.findMany.mockResolvedValueOnce([
-        {
-          id: 'j-1',
-          tenantId: 't-1',
-          customerId: 'c-1',
-          scheduledStart: start,
-          customer: {
-            phones: [{ phoneNumber: '+15551234', receivesSms: true }],
-            emails: [{ emailAddress: 'c1@example.com' }],
-          },
-        },
-        {
-          id: 'j-2',
-          tenantId: 't-1',
-          customerId: 'c-2',
-          scheduledStart: start,
-          customer: {
-            phones: [{ phoneNumber: '+15550000', receivesSms: false }],
-            emails: [{ emailAddress: 'c2@example.com' }],
-          },
-        },
-        {
-          id: 'j-3',
-          tenantId: 't-1',
-          customerId: 'c-3',
-          scheduledStart: start,
-          customer: { phones: [], emails: [] },
-        },
-      ]);
-
-      mPrismaClient.notificationQueue.findFirst
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(null);
-      mPrismaClient.notificationQueue.create.mockResolvedValue({});
-
+      expect(scheduledTasks[0].expr).toBe('*/15 * * * *');
+      mPrismaClient.$queryRaw.mockResolvedValueOnce([{ result: { reminder_48h: 2, reminder_same_day: 0, completed_notice: 1 } }]);
       await scheduledTasks[0].fn();
+      const [strings] = mPrismaClient.$queryRaw.mock.calls[mPrismaClient.$queryRaw.mock.calls.length - 1];
+      expect(strings.join('?')).toContain('queue_visit_reminders()');
+      expect(mPrismaClient.job.findMany).not.toHaveBeenCalled();
+      expect(mPrismaClient.notificationQueue.create).not.toHaveBeenCalled();
+    });
 
-      expect(mPrismaClient.notificationQueue.create).toHaveBeenCalledTimes(2);
-      expect(mPrismaClient.notificationQueue.create).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({
-          data: expect.objectContaining({ jobId: 'j-1', channel: 'SMS', contactTarget: '+15551234' }),
-        })
-      );
-      expect(mPrismaClient.notificationQueue.create).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({
-          data: expect.objectContaining({ jobId: 'j-2', channel: 'EMAIL', contactTarget: 'c2@example.com' }),
-        })
-      );
+    it('logs and survives a failed sweep', async () => {
+      startPreVisitNotificationCron();
+      mPrismaClient.$queryRaw.mockRejectedValueOnce(new Error('db down'));
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+      await expect(scheduledTasks[0].fn()).resolves.toBeUndefined();
+      expect(error).toHaveBeenCalledWith('Error queueing visit reminders:', expect.any(Error));
+      error.mockRestore();
     });
   });
 

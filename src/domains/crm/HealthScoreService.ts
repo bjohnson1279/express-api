@@ -1,4 +1,5 @@
 import { PrismaClient } from '../../shared/database';
+import { customerNpsSignal } from './postServiceSurvey';
 
 const prisma = new PrismaClient();
 
@@ -52,19 +53,11 @@ export class HealthScoreService {
       factors['inactivity'] = { reason: 'no_completed_jobs', deduction: 10 };
     }
 
-    // 3. Check latest NPS survey response (Feature #20)
-    if (typeof (prisma as any).surveyResponse?.findFirst === 'function') {
-      const latestSurvey = await (prisma as any).surveyResponse.findFirst({
-        where: { survey: { customerId } },
-        orderBy: { respondedAt: 'desc' }
-      });
-      if (latestSurvey && typeof latestSurvey.npsScore === 'number') {
-        const nps = latestSurvey.npsScore;
-        const adjustment = nps <= 6 ? -20 : nps <= 8 ? -5 : 5;
-        const category = nps <= 6 ? 'detractor' : nps <= 8 ? 'passive' : 'promoter';
-        score += adjustment;
-        factors['nps'] = { score: nps, category, adjustment };
-      }
+    // 3. Customer sentiment (Feature #20): latest NPS answer in the last year
+    const nps = await customerNpsSignal(customerId);
+    if (nps) {
+      score += nps.adjustment;
+      factors['nps'] = nps;
     }
 
     // Ensure score is between 0 and 100

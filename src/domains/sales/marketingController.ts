@@ -18,6 +18,18 @@ export const getCampaigns = async (req: AuthRequest, reply: FastifyReply) => {
   }
 };
 
+export const getCampaign = async (req: AuthRequest, reply: FastifyReply) => {
+  try {
+    const { id } = req.params as any;
+    const campaign = await prisma.campaign.findFirst({ where: { id, tenantId: req.user?.tenantId } });
+    if (!campaign) return reply.status(404).send({ error: 'Campaign not found' });
+    reply.send(campaign);
+  } catch (error) {
+    console.error(error);
+    reply.status(500).send({ error: 'Internal server error' });
+  }
+};
+
 export const createCampaign = async (req: AuthRequest, reply: FastifyReply) => {
   try {
     const tenantId = req.user?.tenantId!;

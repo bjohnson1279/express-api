@@ -8,6 +8,7 @@ const mockPrisma: any = {
   invoice: { count: jest.fn() },
   serviceContract: { count: jest.fn() },
   job: { findFirst: jest.fn(), findMany: jest.fn() },
+  $queryRaw: jest.fn(),
   inventoryItem: { findMany: jest.fn() },
   $transaction: jest.fn(),
 };
@@ -161,7 +162,7 @@ describe('Express Wave 28: final stretch to 99.5%+', () => {
 
     startPreVisitNotificationCron();
     const preVisitFn = mockCronSchedule.mock.calls[mockCronSchedule.mock.calls.length - 1][1];
-    mockPrisma.job.findMany.mockRejectedValueOnce(new Error('db'));
+    mockPrisma.$queryRaw.mockRejectedValueOnce(new Error('db'));
     await preVisitFn();
 
     startInventoryCron();
