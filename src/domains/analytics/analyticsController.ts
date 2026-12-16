@@ -129,8 +129,23 @@ export const exportReport = async (req: FastifyRequest, reply: FastifyReply) => 
         AppliedAt: u.appliedAt,
         Customer: u.job?.customer?.name || 'Unknown'
       }));
+    } else if (type === 'churn') {
+      const scores = await prisma.customerHealthScore.findMany({ include: { customer: true } });
+      data = scores.map((s: any) => ({
+        Customer: s.customer?.name || s.customerId,
+        Score: s.score,
+        RiskLevel: s.riskLevel,
+        CalculatedAt: s.calculatedAt
+      }));
+    } else if (type === 'territory') {
+      const territories = await prisma.territory.findMany();
+      data = territories.map((t: any) => ({
+        Territory: t.name,
+        Active: t.isActive,
+        QuotaTarget: t.quotaTarget ?? 0
+      }));
     } else {
-      return reply.status(400).send({ error: 'Unsupported report type. Use revenue, productivity, or chemicals.' });
+      return reply.status(400).send({ error: 'Unsupported report type. Use revenue, productivity, chemicals, churn, or territory.' });
     }
 
     if (data.length === 0) {

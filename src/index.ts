@@ -4,6 +4,7 @@ import authRoutes from './shared/auth/authRoutes';
 import fastifyLib, { FastifyRequest, FastifyReply } from 'fastify';
 import fastifyCors from '@fastify/cors';
 import fastifyMultipart from '@fastify/multipart';
+import fastifySwagger from '@fastify/swagger';
 import dotenv from 'dotenv';
 import path from 'path';
 
@@ -34,6 +35,9 @@ import commercialRoutes from './domains/crm/commercialRoutes';
 import catalogRoutes from './domains/crm/catalogRoutes';
 import playbookRoutes from './domains/crm/playbookRoutes';
 import safetyRoutes from './domains/crm/safetyRoutes';
+import inventoryScanRoutes from './domains/crm/inventoryScanRoutes';
+import pricingRoutes from './domains/crm/pricingRoutes';
+import { fleetRoutes, triageRoutes, voipRoutes, offlineSyncRoutes } from './domains/crm/phase9Routes';
 import visitCalendarRoutes from './domains/crm/visitCalendarRoutes';
 import propertyRoutes from './domains/crm/propertyRoutes';
 import surveyRoutes from './domains/crm/surveyRoutes';
@@ -84,6 +88,26 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
   fastify.addHook('onRequest', (req, reply, done) => databaseContext.run({ jwt: req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined }, done));
   await fastify.register(fastifyCors,{exposedHeaders:['X-Page-Limit','X-Has-More','X-Next-Cursor']});
   await fastify.register(fastifyMultipart);
+  await fastify.register(fastifySwagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'Servicing CRM Express/Fastify API',
+        description: 'OpenAPI 3.1 documentation for Servicing CRM operations',
+        version: '1.0.0',
+      },
+    },
+  });
+  fastify.get('/api/docs/json', async () => fastify.swagger());
+  fastify.get('/api/docs', async (_req: FastifyRequest, reply: FastifyReply) => {
+    reply.type('text/html').send(`<!DOCTYPE html>
+<html><head><title>Servicing CRM API Docs</title>
+<link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" /></head>
+<body><div id="swagger-ui"></div>
+<script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script>window.onload=()=>SwaggerUIBundle({url:'/api/docs/json',dom_id:'#swagger-ui'});</script>
+</body></html>`);
+  });
   
   // Apply rate limiting and usage metering globally to all API routes
   await fastify.register(apiLimiter);
@@ -99,6 +123,8 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
       route === '/health' ||
       route === '/api/v1/health' ||
       route === '/api/v1/auth/login' ||
+      route === '/api/docs' ||
+      route.startsWith('/api/docs/') ||
       route.startsWith('/api/webhooks/twilio') ||
       route === '/api/v1/public/unsubscribe' ||
       route === '/api/webhooks/stripe' ||
@@ -155,6 +181,12 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
     fastify.register(catalogRoutes, { prefix: '/api/v1/catalog' });
     fastify.register(playbookRoutes, { prefix: '/api/v1/playbooks' });
     fastify.register(safetyRoutes, { prefix: '/api/v1/safety' });
+    fastify.register(inventoryScanRoutes, { prefix: '/api/v1/inventory-scan' });
+    fastify.register(pricingRoutes, { prefix: '/api/v1/pricing' });
+    fastify.register(fleetRoutes, { prefix: '/api/v1/fleet' });
+    fastify.register(triageRoutes, { prefix: '/api/v1/triage' });
+    fastify.register(voipRoutes, { prefix: '/api/v1/voip' });
+    fastify.register(offlineSyncRoutes, { prefix: '/api/v1/offline-sync' });
     fastify.register(visitCalendarRoutes, { prefix: '/api/v1/visit-calendar' });
   fastify.register(surveyRoutes, { prefix: '/api/v1/surveys' });
 

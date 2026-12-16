@@ -102,3 +102,85 @@ export const createBooking = async (req: FastifyRequest, reply: FastifyReply) =>
     reply.status(500).send({ error: 'Internal server error' });
   }
 };
+
+function getMinNoticeHours(): number {
+  const parsed = Number(process.env.BOOKING_MIN_NOTICE_HOURS ?? '24');
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 24;
+}
+
+function getBlackoutDates(): Set<string> {
+  return new Set(
+    String(process.env.BOOKING_BLACKOUT_DATES ?? '')
+      .split(',')
+      .map((d) => d.trim())
+      .filter(Boolean)
+  );
+}
+
+// POST /api/v1/booking/:jobId/reschedule
+export const rescheduleBooking = async (req: FastifyRequest, reply: FastifyReply) => {
+  try {
+    const { jobId } = (req.params as any);
+    const { date, time } = (req.body as any) || {};
+    if (!date || !time) {
+      return reply.status(400).send({ error: 'New date and time are required' });
+    }
+    if (getBlackoutDates().has(date)) {
+      return reply.status(400).send({ error: 'Requested date is a blackout date' });
+    }
+
+    const existing = await prisma.job.findUnique({ where: { id: jobId } });
+    if (!existing) {
+      return reply.status(404).send({ error: 'Booking not found' });
+    }
+    if (['completed', 'invoiced', 'cancelled'].includes(existing.status ?? '')) {
+      return reply.status(400).send({ error: `Cannot reschedule a ${existing.status} booking` });
+    }
+
+    const minNoticeMs = getMinNoticeHours() * 60 * 60 * 1000;
+    if (existing.scheduledStart && existing.scheduledStart.getTime() - Date.now() < minNoticeMs) {
+      return reply.status(400).send({ error: 'Minimum notice period required to reschedule booking' });
+    }
+
+    const startDt = new Date(`${date}T${time}:00Z`);
+    const endDt = new Date(startDt.getTime() + 2 * 60 * 60 * 1000);
+    const updated = await prisma.job.update({
+      where: { id: jobId },
+      data: { scheduledStart: startDt, scheduledEnd: endDt },
+    });
+
+    reply.send({ ...updated, rescheduled: true });
+  } catch (error) {
+    console.error(error);
+    reply.status(500).send({ error: 'Internal server error' });
+  }
+};
+
+// POST /api/v1/booking/:jobId/cancel
+export const cancelBooking = async (req: FastifyRequest, reply: FastifyReply) => {
+  try {
+    const { jobId } = (req.params as any);
+    const existing = await prisma.job.findUnique({ where: { id: jobId } });
+    if (!existing) {
+      return reply.status(404).send({ error: 'Booking not found' });
+    }
+    if (['completed', 'invoiced', 'cancelled'].includes(existing.status ?? '')) {
+      return reply.status(400).send({ error: `Cannot cancel a ${existing.status} booking` });
+    }
+
+    const minNoticeMs = getMinNoticeHours() * 60 * 60 * 1000;
+    if (existing.scheduledStart && existing.scheduledStart.getTime() - Date.now() < minNoticeMs) {
+      return reply.status(400).send({ error: 'Minimum notice period required to cancel booking' });
+    }
+
+    const updated = await prisma.job.update({
+      where: { id: jobId },
+      data: { status: 'cancelled' },
+    });
+
+    reply.send({ ...updated, cancelled: true });
+  } catch (error) {
+    console.error(error);
+    reply.status(500).send({ error: 'Internal server error' });
+  }
+};

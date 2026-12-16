@@ -5,6 +5,22 @@ import { NotificationService } from './NotificationService';
 const prisma = new PrismaClient();
 const notificationService = new NotificationService();
 
+export function isWithinQuietHours(start?: string | Date | null, end?: string | Date | null, now: Date = new Date()): boolean {
+  if (!start || !end) return false;
+  const toMinutes = (val: string | Date): number | null => {
+    if (val instanceof Date) return val.getUTCHours() * 60 + val.getUTCMinutes();
+    const parts = String(val).split(':');
+    const h = Number(parts[0]);
+    const m = Number(parts[1] ?? 0);
+    return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+  };
+  const s = toMinutes(start);
+  const e = toMinutes(end);
+  if (s === null || e === null || s === e) return false;
+  const cur = now.getUTCHours() * 60 + now.getUTCMinutes();
+  return s < e ? cur >= s && cur < e : cur >= s || cur < e;
+}
+
 export function startNotificationCron() {
   // Run every minute
   cron.schedule('* * * * *', async () => {
@@ -36,6 +52,14 @@ export function startNotificationCron() {
           const prefs = await prisma.notificationPreference.findUnique({
             where: { customerId: notification.customerId }
           });
+
+          if (isWithinQuietHours((prefs as any)?.quietHoursStart, (prefs as any)?.quietHoursEnd)) {
+            await prisma.notificationQueue.update({
+              where: { id: notification.id },
+              data: { status: 'pending' }
+            });
+            continue;
+          }
 
           // Default is true if no record exists
           const smsEnabled = prefs?.smsEnabled ?? true;
