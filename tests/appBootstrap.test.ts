@@ -94,4 +94,14 @@ describe('Express API bootstrap (src/index.ts)', () => {
     });
     expect(forbiddenRes.statusCode).toBe(403);
   });
+
+  it('serves OpenAPI 3.1 JSON at /api/docs/json and Swagger UI at /api/docs without auth', async () => {
+    const specRes = await app.inject({ method: 'GET', url: '/api/docs/json' });
+    expect(specRes.statusCode).toBe(200);
+    expect(specRes.json().openapi).toBe('3.1.0');
+
+    const uiRes = await app.inject({ method: 'GET', url: '/api/docs' });
+    expect(uiRes.statusCode).toBe(200);
+    expect(uiRes.body).toContain('SwaggerUIBundle');
+  });
 });
