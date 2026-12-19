@@ -1,11 +1,18 @@
 import { PrismaClient as NativeClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { AsyncLocalStorage } from 'node:async_hooks';
 export const databaseContext = new AsyncLocalStorage<{ jwt?: string; worker?: boolean }>();
 let base: NativeClient | undefined;
 let worker: NativeClient | undefined;
 let auth: NativeClient | undefined;
 let scoped: NativeClient | undefined;
-function client(url?: string) { return new NativeClient(url ? { datasources: { db: { url } } } : undefined); }
+// Prisma 7 connects through the pg driver adapter. Each URL gets its own pool,
+// so the runtime, worker and auth roles stay on separate connections.
+// connectionTimeoutMillis keeps Prisma 5's 5s connect timeout (pg's default is none).
+function client(url?: string) {
+  const adapter = new PrismaPg({ connectionString: url ?? process.env.DATABASE_URL, connectionTimeoutMillis: 5_000 });
+  return new NativeClient({ adapter });
+}
 function application() { return base ||= client(process.env.DATABASE_URL); }
 function workerClient() {
   if (!process.env.WORKER_DATABASE_URL) throw new Error('Worker database access is not configured');
