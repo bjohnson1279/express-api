@@ -27,7 +27,7 @@
     "nodemailer": "^10.6.6",
     "pdfkit": "^0.21.0",
     "pino": "^10.4.0",
-    "stripe": "^22.6.2",
+    "stripe": "^23.2.0",
     "swagger-autogen": "^2.23.7",
     "twilio": "^6.4.0"
   },
