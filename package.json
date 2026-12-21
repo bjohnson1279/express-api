@@ -19,7 +19,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "dotenv": "^16.4.5",
-    "fastify": "^5.12.9",
+    "fastify": "^5.12.10",
     "ioredis": "^6.1.1",
     "json2csv": "^6.0.0-alpha.2",
     "jsonwebtoken": "^9.0.3",
