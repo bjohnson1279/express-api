@@ -21,6 +21,13 @@ updates:
       semver-patch-days: 3
       semver-minor-days: 7
       semver-major-days: 14
+    ignore:
+      # Prisma 8 has no matching @prisma/client or @prisma/adapter-pg release and
+      # its CLI drops `prisma generate`. Remove this once those packages ship 8.x.
+      - dependency-name: "prisma"
+        versions: [">=8"]
+      - dependency-name: "@prisma/*"
+        versions: [">=8"]
     groups:
       prisma:
         applies-to: "version-updates"
