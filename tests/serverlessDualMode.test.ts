@@ -234,5 +234,73 @@ describe('Express Dual-Mode Serverless (Docker + AWS Lambda)', () => {
       queryStringParameters: { tenantId: 't-1' },
     });
     expect(discRes.statusCode).toBe(200);
+
+    // Edge cases for wsLambda, eventBus, workerLambda, lambda, and storage
+    expect((await wsLambdaHandler({ requestContext: {} })).statusCode).toBe(400);
+    expect((await wsLambdaHandler({ requestContext: { routeKey: '$default', connectionId: 'c1' } })).statusCode).toBe(200);
+    expect((await wsLambdaHandler({ requestContext: { routeKey: '$disconnect', connectionId: 'c1' } })).statusCode).toBe(200);
+
+    // Non-410 error in WebSocket broadcast + missing table/endpoint guards + unattributed broadcast
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const errApiGw = jest.fn(async () => {
+      throw Object.assign(new Error('Throttle'), { $metadata: { httpStatusCode: 429 } });
+    });
+    eventBus.configureForTest({ dynamoClient: { send: dynamoSend } as any, apiGwClient: { send: errApiGw } as any });
+    await eventBus.broadcast('TEST', { a: 1 }, 't-1');
+    expect(consoleSpy).toHaveBeenCalled();
+    eventBus.broadcast('IGNORED', { a: 1 }, undefined);
+    consoleSpy.mockRestore();
+
+    delete process.env.WS_CONNECTIONS_TABLE;
+    await expect(eventBus.registerWebSocketConnection('c1', 't1')).rejects.toThrow(/WS_CONNECTIONS_TABLE/);
+    await eventBus.unregisterWebSocketConnection('c1', 't1');
+    await eventBus.broadcast('NO_TABLE', {}, 't1');
+
+    delete process.env.WS_API_ENDPOINT;
+    eventBus.configureForTest({ dynamoClient: undefined, apiGwClient: undefined });
+    process.env.WS_CONNECTIONS_TABLE = 'ws-connections';
+    expect(() => (eventBus as any).getApiGw()).toThrow(/WS_API_ENDPOINT/);
+
+    // workerLambda with EventBridge detail.job and context
+    const detailRes = await workerLambdaHandler(
+      { detail: { job: 'notifications' } },
+      { callbackWaitsForEmptyEventLoop: true }
+    );
+    expect(detailRes.ok).toBe(true);
+    await expect(httpLambdaHandler({ rawPath: '/health' }, null)).resolves.toMatchObject({ statusCode: 200 });
+  });
+
+  it('covers S3Storage and LocalDiskStorage edge branches and error paths', async () => {
+    expect(() => new S3Storage({ bucket: '' })).toThrow(/STORAGE_S3_BUCKET/);
+
+    const tmpDir = path.join(os.tmpdir(), `crm-edge-${Date.now()}`);
+    const local = new LocalDiskStorage(tmpDir);
+    expect(await local.getSignedUploadUrl()).toBeNull();
+    await local.deleteObject('missing-file.txt');
+
+    const send = jest.fn(async (cmd: any) => {
+      const name = cmd.constructor.name;
+      if (name === 'GetObjectCommand') {
+        if (cmd.input.Key.includes('empty')) return { Body: undefined };
+        if (cmd.input.Key.includes('bytes')) return { Body: { transformToByteArray: async () => new Uint8Array([1, 2, 3]) } };
+        if (cmd.input.Key.includes('missing')) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+        throw new Error('AccessDenied');
+      }
+      return {};
+    });
+
+    const s3 = new S3Storage({ bucket: 'b', client: { send } as any });
+    expect(await s3.getObjectStream('empty.pdf')).toBeNull();
+    expect(await s3.getObjectStream('bytes.pdf')).not.toBeNull();
+    expect(await s3.getObjectStream('missing.pdf')).toBeNull();
+    await expect(s3.getObjectStream('denied.pdf')).rejects.toThrow('AccessDenied');
+    expect(await s3.getSignedDownloadUrl('s3://b/doc.pdf')).toContain('doc.pdf');
+    await s3.deleteObject('plain.pdf');
+
+    process.env.STORAGE_DRIVER = 's3';
+    process.env.STORAGE_S3_BUCKET = 'b';
+    resetStorageAdapterForTest();
+    expect(getStorageAdapter().driver).toBe('s3');
+    expect(getStorageAdapter().driver).toBe('s3'); // cached
   });
 });
