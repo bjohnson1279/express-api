@@ -6,11 +6,9 @@ import { ConsentService } from '../comms/ConsentService';
 const prisma = new PrismaClient();
 const notificationService = new NotificationService();
 
-export function startFollowUpCron() {
-  // Run daily at 9:00 AM
-  cron.schedule('0 9 * * *', async () => {
-    console.log('Running automated follow-ups cron...');
-    try {
+export async function runAutomatedFollowups() {
+  console.log('Running automated follow-ups cron...');
+  try {
       const now = new Date();
       const pendingFollowups = await prisma.automatedFollowup.findMany({
         where: {
@@ -72,5 +70,9 @@ export function startFollowUpCron() {
     } catch (error) {
       console.error('Error in automated follow-ups cron:', error);
     }
-  });
+}
+
+export function startFollowUpCron() {
+  // Run daily at 9:00 AM
+  cron.schedule('0 9 * * *', runAutomatedFollowups);
 }

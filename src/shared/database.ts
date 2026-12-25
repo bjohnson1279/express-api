@@ -9,8 +9,18 @@ let scoped: NativeClient | undefined;
 // Prisma 7 connects through the pg driver adapter. Each URL gets its own pool,
 // so the runtime, worker and auth roles stay on separate connections.
 // connectionTimeoutMillis keeps Prisma 5's 5s connect timeout (pg's default is none).
+export function getPoolOptions() {
+  const isLambda = process.env.RUNTIME_MODE === 'lambda';
+  const parsedMax = Number(process.env.DB_POOL_MAX);
+  const parsedIdle = Number(process.env.DB_IDLE_TIMEOUT_MS);
+  return {
+    max: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : (isLambda ? 2 : 10),
+    idleTimeoutMillis: Number.isFinite(parsedIdle) && parsedIdle > 0 ? parsedIdle : (isLambda ? 10_000 : 30_000),
+    connectionTimeoutMillis: 5_000,
+  };
+}
 function client(url?: string) {
-  const adapter = new PrismaPg({ connectionString: url ?? process.env.DATABASE_URL, connectionTimeoutMillis: 5_000 });
+  const adapter = new PrismaPg({ connectionString: url ?? process.env.DATABASE_URL, ...getPoolOptions() });
   return new NativeClient({ adapter });
 }
 function application() { return base ||= client(process.env.DATABASE_URL); }
@@ -60,7 +70,14 @@ export type PrismaClient = NativeClient;
 export const PrismaClient = function() { return makeClient(); } as unknown as typeof NativeClient;
 export async function verifyDatabaseRoles() {
   if (process.env.DATABASE_ISOLATION_REQUIRED !== 'true') return;
-  for (const [connection, name, bypass] of [[application(), 'servicing_crm_runtime', false], [authenticationClient(), 'servicing_crm_auth', false], [workerClient(), 'servicing_crm_worker', true]] as const) {
+  const checks: Array<[NativeClient, string, boolean]> = [
+    [application(), 'servicing_crm_runtime', false],
+    [authenticationClient(), 'servicing_crm_auth', false],
+  ];
+  if (process.env.ENABLE_BACKGROUND_JOBS !== 'false') {
+    checks.push([workerClient(), 'servicing_crm_worker', true]);
+  }
+  for (const [connection, name, bypass] of checks) {
     const rows = await connection.$queryRaw<any[]>`SELECT current_user AS name, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user`;
     if (rows[0]?.name !== name || rows[0]?.rolsuper || rows[0]?.rolbypassrls !== bypass) throw new Error('Unsafe database role configuration');
   }

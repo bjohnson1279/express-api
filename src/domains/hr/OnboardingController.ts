@@ -3,6 +3,7 @@ import { unlink } from 'fs/promises';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { PrismaClient } from '../../shared/database';
 import { saveMultipartUpload } from '../../shared/multipartUpload';
+import { getStorageAdapter, isS3Storage } from '../../shared/storage';
 import path from 'path';
 
 
@@ -17,6 +18,11 @@ export class OnboardingController {
       if (!/^[0-9a-f-]{36}$/i.test(id)) return reply.status(404).send({ error: 'Document not found' });
       const document = await prisma.employeeDocument.findFirst({ where: { id, user: { tenantId: (req as any).user.tenantId } }, select: { filePath: true } });
       if (!document) return reply.status(404).send({ error: 'Document not found' });
+      if (document.filePath.startsWith('s3://') || isS3Storage()) {
+        const stream = await getStorageAdapter().getObjectStream(document.filePath);
+        if (!stream) return reply.status(404).send({ error: 'Document not found' });
+        return reply.header('Cache-Control','no-store').header('Content-Type','application/octet-stream').header('Content-Disposition','attachment').send(stream);
+      }
       const file = await fs.promises.realpath(document.filePath);
       const roots = await Promise.all(['uploads/onboarding'].map(root => fs.promises.realpath(path.join(process.cwd(), root)).catch(() => '')));
       if (!roots.some(root => root && file.startsWith(root + path.sep)) || !(await fs.promises.stat(file)).isFile()) return reply.status(404).send({ error: 'Document not found' });
@@ -30,7 +36,14 @@ export class OnboardingController {
 
       const owner = await prisma.user.findFirst({ where: { id: userId, tenantId: (req as any).user.tenantId }, select: { id: true } });
       const task = !taskId || await prisma.employeeOnboardingTask.findFirst({ where: { id: taskId, userId, user: { tenantId: (req as any).user.tenantId } }, select: { id: true } });
-      if (!owner || !task) { await unlink(file.filepath); return reply.status(404).send({ error: 'User or task not found' }); }
+      if (!owner || !task) {
+        if (file.filepath.startsWith('s3://') || isS3Storage()) {
+          await getStorageAdapter().deleteObject(file.filepath);
+        } else {
+          await unlink(file.filepath);
+        }
+        return reply.status(404).send({ error: 'User or task not found' });
+      }
       const document = await prisma.employeeDocument.create({
         data: {
           userId,

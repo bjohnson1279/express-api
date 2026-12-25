@@ -21,12 +21,10 @@ export function isWithinQuietHours(start?: string | Date | null, end?: string | 
   return s < e ? cur >= s && cur < e : cur >= s || cur < e;
 }
 
-export function startNotificationCron() {
-  // Run every minute
-  cron.schedule('* * * * *', async () => {
-    console.log('Running notification queue processor...');
-    
-    try {
+export async function processNotificationQueue() {
+  console.log('Running notification queue processor...');
+  
+  try {
       const pendingNotifications = await prisma.notificationQueue.findMany({
         where: {
           status: 'pending',
@@ -111,5 +109,9 @@ export function startNotificationCron() {
     } catch (error) {
       console.error('Error in notification cron:', error);
     }
-  });
+}
+
+export function startNotificationCron() {
+  // Run every minute
+  cron.schedule('* * * * *', processNotificationQueue);
 }

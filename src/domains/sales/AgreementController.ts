@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { AgreementService } from './AgreementService';
+import { getStorageAdapter, isS3Storage } from '../../shared/storage';
 import path from 'path';
 import fs from 'fs';
 
@@ -34,6 +35,16 @@ export const downloadAgreement = async (req: FastifyRequest, reply: FastifyReply
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return reply.status(400).send({ error: 'Invalid agreement ID' });
     }
+    if (isS3Storage()) {
+      const stream = await getStorageAdapter().getObjectStream(`agreements/${id}.pdf`);
+      if (stream) {
+        return reply.type('application/pdf')
+          .header('Content-Disposition', 'attachment; filename="agreement.pdf"')
+          .send(stream);
+      }
+      return reply.status(404).send({ error: 'Agreement PDF not found' });
+    }
+
     const pdfPath = path.join(process.cwd(), `uploads/agreements/${id}.pdf`);
     
     if (fs.existsSync(pdfPath)) {
