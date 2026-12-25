@@ -4,11 +4,9 @@ import { ContractCadence } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-export function startJobGenerationCron() {
-  // Run daily at midnight
-  cron.schedule('0 0 * * *', async () => {
-    console.log('Running daily job generation cron...');
-    try {
+export async function runJobGeneration() {
+  console.log('Running daily job generation cron...');
+  try {
       const activeContracts = await prisma.serviceContract.findMany({
         where: { status: 'active' },
         include: { customer: true },
@@ -100,5 +98,9 @@ export function startJobGenerationCron() {
     } catch (error) {
       console.error('Error in job generation cron:', error);
     }
-  });
+}
+
+export function startJobGenerationCron() {
+  // Run daily at midnight
+  cron.schedule('0 0 * * *', runJobGeneration);
 }
