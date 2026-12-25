@@ -303,4 +303,55 @@ describe('Express Dual-Mode Serverless (Docker + AWS Lambda)', () => {
     expect(getStorageAdapter().driver).toBe('s3');
     expect(getStorageAdapter().driver).toBe('s3'); // cached
   });
+
+  it('exercises S3 branches in multipartUpload and AgreementController', async () => {
+    const { saveMultipartUpload } = await import('../src/shared/multipartUpload');
+    const { downloadAgreement } = await import('../src/domains/sales/AgreementController');
+    const storageMod = await import('../src/shared/storage');
+
+    const fakeAdapter: any = {
+      driver: 's3',
+      putObject: jest.fn(async (k: string) => `s3://b/${k}`),
+      getObjectStream: jest.fn(async (k: string) => (k.includes('00000000') ? null : Readable.from(Buffer.from('%PDF')))),
+      deleteObject: jest.fn(async () => {}),
+    };
+    process.env.STORAGE_DRIVER = 's3';
+    const spy = jest.spyOn(storageMod, 'getStorageAdapter').mockReturnValue(fakeAdapter);
+
+    // 1. multipartUpload in S3 mode
+    const fakeReq: any = {
+      parts: async function* () {
+        yield { type: 'field', fieldname: 'caption', value: 'Front yard' };
+        yield {
+          type: 'file',
+          fieldname: 'photo',
+          filename: 'yard.jpg',
+          mimetype: 'image/jpeg',
+          toBuffer: async () => Buffer.from('img'),
+        };
+      },
+    };
+    const uploaded = await saveMultipartUpload(fakeReq, 'photo', path.join(process.cwd(), 'uploads/photos'));
+    expect(uploaded.filepath).toContain('s3://b/photos/');
+    expect(uploaded.fields.caption).toBe('Front yard');
+
+    // 2. AgreementController.downloadAgreement in S3 mode (hit + 404 miss)
+    const mkReply = () => {
+      const r: any = { status: jest.fn(), type: jest.fn(), header: jest.fn(), send: jest.fn() };
+      r.status.mockReturnValue(r);
+      r.type.mockReturnValue(r);
+      r.header.mockReturnValue(r);
+      return r;
+    };
+    const hitReply = mkReply();
+    await downloadAgreement({ params: { id: '11111111-1111-1111-1111-111111111111' } } as any, hitReply);
+    expect(hitReply.type).toHaveBeenCalledWith('application/pdf');
+    expect(hitReply.send).toHaveBeenCalled();
+
+    const missReply = mkReply();
+    await downloadAgreement({ params: { id: '00000000-0000-0000-0000-000000000000' } } as any, missReply);
+    expect(missReply.status).toHaveBeenCalledWith(404);
+
+    spy.mockRestore();
+  });
 });
