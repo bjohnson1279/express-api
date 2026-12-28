@@ -40,7 +40,7 @@
     "@types/jest": "^30.0.0",
     "@types/json2csv": "^5.0.7",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/node-cron": "^4.6.0",
     "@types/nodemailer": "^8.0.2",
     "@types/pdfkit": "^0.17.7",
