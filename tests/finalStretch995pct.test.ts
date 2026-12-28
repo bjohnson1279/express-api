@@ -129,7 +129,8 @@ describe('Express Wave 28: final stretch to 99.5%+', () => {
 
     mockSignAgreement.mockRejectedValueOnce(new Error('sign fail'));
     const r4 = mockReply();
-    await signAgreement({ params: { id: 'a1' }, body: { signatureSvg: '<svg/>' } } as any, r4);
+    mockPrisma.serviceAgreement = { findFirst: jest.fn().mockResolvedValue({ status: 'draft' }) };
+    await signAgreement({ params: { id: '11111111-1111-1111-1111-111111111111' }, body: { signatureSvg: '<svg/>' }, user: { id: 'u1', tenantId: 't1', role: 'MANAGER' } } as any, r4);
     expect(r4.statusCode).toBe(500);
 
     const existsSpy = jest.spyOn(fs, 'existsSync').mockImplementationOnce(() => { throw new Error('fs fail'); });

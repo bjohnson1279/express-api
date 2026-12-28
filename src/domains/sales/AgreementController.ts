@@ -1,10 +1,14 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { AgreementService } from './AgreementService';
 import { getStorageAdapter, isS3Storage } from '../../shared/storage';
+import { PrismaClient } from '../../shared/database';
+import { SessionActor } from '../../shared/auth/session';
 import path from 'path';
 import fs from 'fs';
 
 const agreementService = new AgreementService();
+const prisma = new PrismaClient();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const generateAgreement = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
@@ -21,7 +25,18 @@ export const generateAgreement = async (req: FastifyRequest, reply: FastifyReply
 export const signAgreement = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     const { id } = (req.params as any);
-    const { signatureSvg } = (req.body as any);
+    const signatureSvg = (req.body as any)?.signatureSvg;
+    const actor = (req as any).user as SessionActor;
+    if (!UUID.test(id)) return reply.status(400).send({ error: 'Invalid agreement ID' });
+    if (typeof signatureSvg !== 'string' || !signatureSvg.trim()) return reply.status(400).send({ error: 'A signature is required' });
+    // Staff sign within their tenant; customers only sign their own agreements.
+    const signable = await prisma.serviceAgreement.findFirst({
+      where: { id, tenantId: actor.tenantId, ...(actor.role === 'CUSTOMER' ? { customer: { userId: actor.id } } : {}) },
+      select: { status: true }
+    });
+    if (!signable) return reply.status(404).send({ error: 'Agreement not found' });
+    if (signable.status === 'signed') return reply.status(409).send({ error: 'This agreement is already signed' });
+    if (signable.status === 'cancelled') return reply.status(409).send({ error: 'This agreement was cancelled' });
     const agreement = await agreementService.signAgreement(id, signatureSvg);
     reply.send(agreement);
   } catch (error: any) {
@@ -32,7 +47,7 @@ export const signAgreement = async (req: FastifyRequest, reply: FastifyReply) =>
 export const downloadAgreement = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     const { id } = (req.params as any);
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    if (!UUID.test(id)) {
       return reply.status(400).send({ error: 'Invalid agreement ID' });
     }
     if (isS3Storage()) {

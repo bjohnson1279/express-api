@@ -59,6 +59,28 @@ export const getCustomer = async (req: FastifyRequest, reply: FastifyReply) => {
   }
 };
 
+// The signed-in customer's own account. Staff-only records (internal notes, contact logs) stay out.
+export const getOwnAccount = async (req: FastifyRequest, reply: FastifyReply) => {
+  try {
+    const { id: userId, tenantId } = (req as any).user as SessionActor;
+    const customer = await prisma.customer.findFirst({
+      where: { userId, user: { tenantId } },
+      select: {
+        id: true,
+        name: true,
+        properties: { select: { id: true, address: true, city: true, state: true, zipCode: true } },
+        contracts: { where: { status: 'active' }, select: { id: true, cadence: true, recurringAmount: true, status: true, startDate: true } },
+        jobs: { select: { id: true, status: true, scheduledStart: true, propertyId: true }, orderBy: { scheduledStart: 'asc' } }
+      }
+    });
+    if (!customer) return reply.status(404).send({ error: 'Not found' });
+    reply.header('Cache-Control', 'no-store').send(customer);
+  } catch (error) {
+    console.error(error);
+    reply.status(500).send({ error: 'Internal server error' });
+  }
+};
+
 export const getPreferences = async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     const { id } = (req.params as any);

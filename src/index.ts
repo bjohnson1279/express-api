@@ -1,6 +1,7 @@
 import { databaseContext, verifyDatabaseRoles } from './shared/database';
 import { requiredRoles } from './shared/auth/session';
 import authRoutes from './shared/auth/authRoutes';
+import customerAuthRoutes from './shared/auth/customerAuthRoutes';
 import fastifyLib, { FastifyRequest, FastifyReply } from 'fastify';
 import fastifyCors from '@fastify/cors';
 import fastifyMultipart from '@fastify/multipart';
@@ -123,6 +124,8 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
       route === '/health' ||
       route === '/api/v1/health' ||
       route === '/api/v1/auth/login' ||
+      route === '/api/v1/auth/customer/request-link' ||
+      route === '/api/v1/auth/customer/verify' ||
       route === '/api/docs' ||
       route.startsWith('/api/docs/') ||
       route.startsWith('/api/webhooks/twilio') ||
@@ -136,6 +139,7 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
     if (roles && !roles.includes(req.user.role)) return reply.code(403).send({ error: 'Insufficient permissions' });
   });
   fastify.register(authRoutes, { prefix: '/api/v1/auth' });
+  fastify.register(customerAuthRoutes, { prefix: '/api/v1/auth/customer' });
 
   // === Dispatch Domain ===
   fastify.register(async (app) => {
