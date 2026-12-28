@@ -1,3 +1,4 @@
+import { sqlError } from '../../shared/sqlError';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { PrismaClient } from '../../shared/database';
 
@@ -35,8 +36,8 @@ export async function callbackCommand(actor: CallbackActor, action: string, body
       SELECT callback_api(${action}::text, ${actor.tenantId}::uuid, ${actor.id}::uuid, ${JSON.stringify(body)}::jsonb) AS result`;
     return rows[0].result;
   } catch (error: any) {
-    const code = error?.meta?.code;
-    const message = error?.meta?.message || '';
+    const code = sqlError(error).code;
+    const message = sqlError(error).message || '';
     const status = ({ P0400: 400, P0401: 401, P0403: 403, P0404: 404, P0409: 409, P0503: 503 } as Record<string, number>)[code];
     if (status) throw new CallbackError(status, message.replace(/^ERROR:\s*/, ''));
     if (['22P02', '22007', '22008', '22023', '23502', '23514'].includes(code)) throw new CallbackError(400, 'Invalid callback fields');

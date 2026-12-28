@@ -3,6 +3,7 @@ import fs from 'fs';
 const mockPrisma: any = {
   customer: { findMany: jest.fn(), findFirst: jest.fn() },
   notificationPreference: { findUnique: jest.fn(), create: jest.fn() },
+  serviceAgreement: { findFirst: jest.fn() },
   campaign: { findMany: jest.fn(), create: jest.fn() },
   automatedFollowup: { create: jest.fn() },
 };
@@ -41,6 +42,7 @@ jest.mock('../src/domains/sales/AgreementService', () => ({
 import {
   getCustomers,
   getCustomer,
+  getOwnAccount,
   getPreferences,
   updatePreferences,
 } from '../src/domains/crm/customerController';
@@ -131,6 +133,23 @@ describe('Express API: customerController, AgreementController, and marketingCon
     });
   });
 
+  describe('getOwnAccount', () => {
+    it('looks the customer up by the signed-in user and leaves out staff-only records', async () => {
+      const req = { user: { id: 'u9', tenantId: 't1', role: 'CUSTOMER' }, params: {}, query: { id: 'other' } } as any;
+      mockPrisma.customer.findFirst.mockResolvedValueOnce({ id: 'c9' });
+      const ok = mockReply(); ok.header = jest.fn(() => ok);
+      await getOwnAccount(req, ok);
+      expect(ok.body).toEqual({ id: 'c9' });
+      const query = mockPrisma.customer.findFirst.mock.calls.at(-1)[0];
+      expect(query.where).toEqual({ userId: 'u9', user: { tenantId: 't1' } });
+      expect(Object.keys(query.select).sort()).toEqual(['contracts', 'id', 'jobs', 'name', 'properties']);
+      mockPrisma.customer.findFirst.mockResolvedValueOnce(null);
+      const missing = mockReply(); await getOwnAccount(req, missing); expect(missing.statusCode).toBe(404);
+      mockPrisma.customer.findFirst.mockRejectedValueOnce(new Error('db'));
+      const failed = mockReply(); await getOwnAccount(req, failed); expect(failed.statusCode).toBe(500);
+    });
+  });
+
   describe('AgreementController', () => {
     it('covers generateAgreement, signAgreement, and downloadAgreement', async () => {
       mockGenAgr.mockResolvedValueOnce({ id: 'a1' });
@@ -145,8 +164,33 @@ describe('Express API: customerController, AgreementController, and marketingCon
 
       mockSignAgr.mockResolvedValueOnce({ id: 'a1', status: 'SIGNED' });
       const r2 = mockReply();
-      await signAgreement({ params: { id: 'a1' }, body: { signatureSvg: '<svg/>' } } as any, r2);
+      const agreementId = '22222222-2222-4222-8222-222222222222';
+      mockPrisma.serviceAgreement.findFirst.mockResolvedValue({ status: 'draft' });
+      await signAgreement({ params: { id: agreementId }, body: { signatureSvg: '<svg/>' }, user: { id: 'u1', tenantId: 't1', role: 'MANAGER' } } as any, r2);
       expect(r2.body.status).toBe('SIGNED');
+      expect(mockPrisma.serviceAgreement.findFirst).toHaveBeenLastCalledWith({ where: { id: agreementId, tenantId: 't1' }, select: { status: true } });
+
+      const sign = async (body: any, user: any = { id: 'u9', tenantId: 't1', role: 'CUSTOMER' }, id = agreementId) => {
+        const reply = mockReply();
+        await signAgreement({ params: { id }, body, user } as any, reply);
+        return reply.statusCode;
+      };
+      mockSignAgr.mockClear();
+      expect(await sign({ signatureSvg: 'x' }, undefined, 'not-a-uuid')).toBe(400);
+      expect(await sign({ signatureImage: 'x' })).toBe(400);
+      expect(await sign(undefined)).toBe(400);
+      mockPrisma.serviceAgreement.findFirst.mockResolvedValueOnce(null);
+      expect(await sign({ signatureSvg: 'x' })).toBe(404);
+      expect(mockPrisma.serviceAgreement.findFirst).toHaveBeenLastCalledWith({
+        where: { id: agreementId, tenantId: 't1', customer: { userId: 'u9' } }, select: { status: true },
+      });
+      for (const status of ['signed', 'cancelled']) {
+        mockPrisma.serviceAgreement.findFirst.mockResolvedValueOnce({ status });
+        expect(await sign({ signatureSvg: 'x' })).toBe(409);
+      }
+      expect(mockSignAgr).not.toHaveBeenCalled();
+      mockSignAgr.mockRejectedValueOnce(new Error('db'));
+      expect(await sign({ signatureSvg: 'x' })).toBe(500);
 
       const rBad = mockReply();
       await downloadAgreement({ params: { id: 'bad-id' } } as any, rBad);
