@@ -5,6 +5,7 @@ jest.mock('@prisma/client', () => {
 import fastify from 'fastify';
 import bookingRoutes from '../src/domains/dispatch/bookingRoutes';
 import { getOpenDays } from '../src/domains/dispatch/customerBooking';
+import { eventBus } from '../src/domains/comms/eventBus';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new (PrismaClient as any)();
@@ -19,7 +20,7 @@ const sent = () => {
 };
 const sqlFailure = (code: string, message: string) => ({ meta: { driverAdapterError: { cause: { originalCode: code, originalMessage: message } } } });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => { jest.clearAllMocks(); prisma.$queryRaw.mockReset(); });
 afterEach(() => {
   delete process.env.BOOKING_OPEN_DAYS;
   delete process.env.BOOKING_BLACKOUT_DATES;
@@ -78,4 +79,37 @@ test('an unexpected failure is logged and hides its details', async () => {
 test('unusable open days fall back to Monday to Friday', () => {
   process.env.BOOKING_OPEN_DAYS = '0,8';
   expect(getOpenDays()).toEqual([1, 2, 3, 4, 5]);
+});
+
+test('a customer moves a visit; the visit comes from the address, not the body', async () => {
+  const broadcast = jest.spyOn(eventBus, 'broadcast');
+  prisma.$queryRaw.mockResolvedValue([{ result: { id: 'j1', status: 'scheduled', scheduled_start: 's' } }]);
+  const res = await app.inject({ method: 'POST', url: '/booking/j1/reschedule', payload: { jobId: 'other', date: '2027-01-05', time: '10:00' } });
+  expect(res.statusCode).toBe(200);
+  expect(res.json()).toEqual({ id: 'j1', status: 'scheduled', scheduledStart: 's' });
+  expect(sent()).toMatchObject({ action: 'reschedule', tenant: 'tenant-1', actor: 'user-1', body: { id: 'j1', date: '2027-01-05', time: '10:00' } });
+  expect(broadcast).toHaveBeenCalledWith('tech_updated', { jobId: 'j1' }, 'tenant-1');
+});
+
+test('a customer cancels a visit with no request body', async () => {
+  prisma.$queryRaw.mockResolvedValue([{ result: { id: 'j1', status: 'cancelled' } }]);
+  const res = await app.inject({ method: 'POST', url: '/booking/j1/cancel' });
+  expect(res.statusCode).toBe(200);
+  expect(res.json()).toEqual({ id: 'j1', status: 'cancelled' });
+  expect(sent()).toMatchObject({ action: 'cancel', body: { id: 'j1' } });
+});
+
+test('open times can be asked for a visit being moved, which tells no one', async () => {
+  const broadcast = jest.spyOn(eventBus, 'broadcast');
+  prisma.$queryRaw.mockResolvedValue([{ result: [] }]);
+  await app.inject('/booking/slots?date=2027-01-04&jobId=j1');
+  expect(sent()).toMatchObject({ action: 'slots', body: { id: 'j1', date: '2027-01-04' } });
+  expect(broadcast).not.toHaveBeenCalled();
+});
+
+test('a refused change says why', async () => {
+  prisma.$queryRaw.mockRejectedValue(sqlFailure('P0409', 'It is too close to this visit to change it online. Please contact us.'));
+  const res = await app.inject({ method: 'POST', url: '/booking/j1/cancel' });
+  expect(res.statusCode).toBe(409);
+  expect(res.json().error).toMatch(/too close/);
 });

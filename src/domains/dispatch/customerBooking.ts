@@ -1,6 +1,7 @@
 import { sqlError } from '../../shared/sqlError';
 import { PrismaClient } from '../../shared/database';
 import { CallbackActor, CallbackError } from '../crm/callbackService';
+import { eventBus } from '../comms/eventBus';
 
 const prisma = new PrismaClient();
 
@@ -21,10 +22,12 @@ export function getOpenDays(): number[] {
   return days.length ? days : [1, 2, 3, 4, 5];
 }
 
-// A signed-in customer's booking. Who may book what, and when, is decided in
-// PostgreSQL booking_api; only the fields a customer may choose are passed on.
-export async function customerBooking(actor: CallbackActor, action: 'slots' | 'create', input: Record<string, unknown>) {
-  const body = JSON.stringify({ property_id: input.propertyId, date: input.date, time: input.time, notes: input.notes });
+export type CustomerBookingAction = 'slots' | 'create' | 'changeable' | 'reschedule' | 'cancel';
+
+// A signed-in customer's booking. Who may book, move or cancel what, and when, is decided
+// in PostgreSQL booking_api; only the fields a customer may choose are passed on.
+export async function customerBooking(actor: CallbackActor, action: CustomerBookingAction, input: Record<string, unknown> = {}) {
+  const body = JSON.stringify({ id: input.jobId, property_id: input.propertyId, date: input.date, time: input.time, notes: input.notes });
   const rules = JSON.stringify({
     min_notice_hours: getMinNoticeHours(),
     blackout_dates: [...getBlackoutDates()],
@@ -32,7 +35,12 @@ export async function customerBooking(actor: CallbackActor, action: 'slots' | 'c
   });
   try {
     const rows = await prisma.$queryRaw<{ result: any }[]>`SELECT booking_api(${action}::text,${actor.tenantId}::uuid,${actor.id}::uuid,${body}::jsonb,${rules}::jsonb) AS result`;
-    return rows[0].result;
+    const { result } = rows[0];
+    // Open dispatch boards reload, so nobody assigns a visit that has just moved or been cancelled.
+    if (['create', 'reschedule', 'cancel'].includes(action)) {
+      void Promise.resolve(eventBus.broadcast('tech_updated', { jobId: result.id }, actor.tenantId)).catch(console.error);
+    }
+    return result;
   } catch (error) {
     const { code, message } = sqlError(error);
     const status = ({ P0400: 400, P0401: 401, P0403: 403, P0404: 404, P0409: 409 } as Record<string, number>)[code];

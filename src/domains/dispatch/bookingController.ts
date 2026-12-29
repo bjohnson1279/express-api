@@ -3,17 +3,17 @@ import { PrismaClient } from '../../shared/database';
 import { AuthRequest } from '../../shared/middleware/authMiddleware';
 import { CallbackError } from '../crm/callbackService';
 import { camelJob } from './jobService';
-import { customerBooking, getBlackoutDates, getMinNoticeHours } from './customerBooking';
+import { customerBooking, CustomerBookingAction, getBlackoutDates, getMinNoticeHours } from './customerBooking';
 
 const prisma = new PrismaClient();
 const DEFAULT_SLOTS = ['08:00', '10:00', '12:00', '14:00'];
 
-// Customers book only for themselves, so their requests never reach the staff code below.
-async function bookAsCustomer(req: AuthRequest, reply: FastifyReply, action: 'slots' | 'create') {
+// Customers act only on their own visits, so their requests never reach the staff code below.
+async function bookAsCustomer(req: AuthRequest, reply: FastifyReply, action: CustomerBookingAction) {
   reply.header('Cache-Control', 'no-store');
   try {
-    const input = (action === 'slots' ? req.query : req.body) as Record<string, unknown> | null;
-    return reply.status(action === 'create' ? 201 : 200).send(camelJob(await customerBooking(req.user!, action, input ?? {})));
+    const input = { ...((action === 'slots' ? req.query : req.body) as object | null), ...(req.params as object) };
+    return reply.status(action === 'create' ? 201 : 200).send(camelJob(await customerBooking(req.user!, action, input)));
   } catch (error) {
     const e = error instanceof CallbackError ? error : new CallbackError(500, 'Booking failed');
     return reply.status(e.status).send({ error: e.message });
@@ -123,6 +123,7 @@ export const createBooking = async (req: FastifyRequest, reply: FastifyReply) =>
 
 // POST /api/v1/booking/:jobId/reschedule
 export const rescheduleBooking = async (req: FastifyRequest, reply: FastifyReply) => {
+  if ((req as AuthRequest).user?.role === 'CUSTOMER') return bookAsCustomer(req as AuthRequest, reply, 'reschedule');
   try {
     const { jobId } = (req.params as any);
     const { date, time } = (req.body as any) || {};
@@ -162,6 +163,7 @@ export const rescheduleBooking = async (req: FastifyRequest, reply: FastifyReply
 
 // POST /api/v1/booking/:jobId/cancel
 export const cancelBooking = async (req: FastifyRequest, reply: FastifyReply) => {
+  if ((req as AuthRequest).user?.role === 'CUSTOMER') return bookAsCustomer(req as AuthRequest, reply, 'cancel');
   try {
     const { jobId } = (req.params as any);
     const existing = await prisma.job.findUnique({ where: { id: jobId } });

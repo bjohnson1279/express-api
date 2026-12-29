@@ -911,6 +911,7 @@ model Job {
   driveTimeMinutes Int? @map("drive_time_minutes")
   id String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   onSiteTimeMinutes Int? @map("on_site_time_minutes")
+  originalStart DateTime? @map("original_start") @db.Timestamptz(6)
   propertyId String @map("property_id") @db.Uuid
   purpose String @default(dbgenerated("'standard'::character varying")) @db.VarChar(20)
   requiredSkills Json? @map("required_skills") @db.JsonB

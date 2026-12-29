@@ -16,8 +16,8 @@ export function requiredRoles(path: string): string[] | null {
   const route = path.split('?')[0].replace(/\/$/, '');
   if (route === '/graphql') return null;
   if (route === '/api/v1/customers/me') return ['CUSTOMER'];
-  // Customers book only for themselves (booking_api). Reschedule and cancel stay staff-only.
-  if (/^\/api\/v1\/booking(\/slots)?$/.test(route)) return [...staffRoles, 'CUSTOMER'];
+  // Customers book, move and cancel only their own visits (booking_api).
+  if (/^\/api\/v1\/booking(\/slots|\/[^/]+\/(reschedule|cancel))?$/.test(route)) return [...staffRoles, 'CUSTOMER'];
   // The controller limits customers to their own agreements.
   if (/^\/api\/v1\/agreements\/[^/]+\/sign$/.test(route)) return [...staffRoles, 'CUSTOMER'];
   if (/^\/api\/v1\/(callbacks|inspections|devices|catalog|recurring|profitability|commercial|jobs|playbooks|safety|visit-calendar)(\/|$)/.test(route)) return null;

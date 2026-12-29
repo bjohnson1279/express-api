@@ -55,10 +55,11 @@ export async function runJobGeneration() {
           const existingJob = await prisma.job.findFirst({
             where: {
               contractId: contract.id,
-              scheduledStart: {
-                gte: startOfDay,
-                lte: endOfDay,
-              },
+              // A visit the customer moved online still counts for the day it was due.
+              OR: [
+                { scheduledStart: { gte: startOfDay, lte: endOfDay } },
+                { originalStart: { gte: startOfDay, lte: endOfDay } },
+              ],
             },
           });
 
