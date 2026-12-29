@@ -911,6 +911,7 @@ model Job {
   driveTimeMinutes Int? @map("drive_time_minutes")
   id String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   onSiteTimeMinutes Int? @map("on_site_time_minutes")
+  originalStart DateTime? @map("original_start") @db.Timestamptz(6)
   propertyId String @map("property_id") @db.Uuid
   purpose String @default(dbgenerated("'standard'::character varying")) @db.VarChar(20)
   requiredSkills Json? @map("required_skills") @db.JsonB
@@ -977,6 +978,7 @@ model NotificationQueue {
   processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
   scheduledFor DateTime? @default(dbgenerated("CURRENT_TIMESTAMP")) @map("scheduled_for") @db.Timestamptz(6)
   status String? @default(dbgenerated("'pending'::character varying")) @db.VarChar(50)
+  subject String? @db.VarChar(200)
   tenantId String @map("tenant_id") @db.Uuid
   customer Customer @relation("notification_queue_customer_id_fkey", fields: [customerId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "notification_queue_customer_id_fkey")
   job Job? @relation("notification_queue_job_id_fkey", fields: [jobId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "notification_queue_job_id_fkey")

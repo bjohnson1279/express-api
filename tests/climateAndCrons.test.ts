@@ -108,6 +108,17 @@ describe('ClimateService & Background Cron Workers', () => {
     );
   });
 
+  it('NotificationCron uses the subject queued with an email, or the general one', async () => {
+    startNotificationCron();
+    mPrismaClient.notificationQueue.findMany.mockResolvedValueOnce([
+      { id: 'n-1', customerId: 'c-1', channel: 'EMAIL', contactTarget: 'a@example.com', subject: 'Your service visit is booked', messageContent: 'Booked' },
+      { id: 'n-2', customerId: 'c-1', channel: 'EMAIL', contactTarget: 'a@example.com', subject: null, messageContent: 'Other' },
+    ]);
+    mPrismaClient.notificationPreference.findUnique.mockResolvedValue(null);
+    await scheduledTasks[0].fn();
+    expect(mockSendEmail.mock.calls.map(call => call[1])).toEqual(['Your service visit is booked', 'Servicing CRM Update']);
+  });
+
   it('InventoryCron drafts purchase orders for low-stock items and notifies admins', async () => {
     startInventoryCron();
     expect(scheduledTasks).toHaveLength(1);

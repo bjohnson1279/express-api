@@ -1,5 +1,6 @@
 import { SessionActor } from '../../shared/auth/session';
 import { FastifyRequest, FastifyReply } from 'fastify';
+import { customerBooking } from '../dispatch/customerBooking';
 import { PrismaClient } from '../../shared/database';
 import { PrismaCustomerRepository } from '../../infrastructure/crm/PrismaCustomerRepository';
 import { UpdateCustomerPreferencesUseCase } from '../../application/crm/UpdateCustomerPreferencesUseCase';
@@ -70,11 +71,14 @@ export const getOwnAccount = async (req: FastifyRequest, reply: FastifyReply) =>
         name: true,
         properties: { select: { id: true, address: true, city: true, state: true, zipCode: true } },
         contracts: { where: { status: 'active' }, select: { id: true, cadence: true, recurringAmount: true, status: true, startDate: true } },
-        jobs: { select: { id: true, status: true, scheduledStart: true, propertyId: true }, orderBy: { scheduledStart: 'asc' } }
+        jobs: { select: { id: true, status: true, scheduledStart: true, scheduledEnd: true, propertyId: true }, orderBy: { scheduledStart: 'asc' } }
       }
     });
     if (!customer) return reply.status(404).send({ error: 'Not found' });
-    reply.header('Cache-Control', 'no-store').send(customer);
+    // Which visits the customer may move or cancel online. The account still loads if this check fails.
+    const changeable: string[] = await customerBooking((req as any).user, 'changeable').catch(() => []);
+    const jobs = customer.jobs.map(job => ({ ...job, canChange: changeable.includes(job.id) }));
+    reply.header('Cache-Control', 'no-store').send({ ...customer, jobs });
   } catch (error) {
     console.error(error);
     reply.status(500).send({ error: 'Internal server error' });

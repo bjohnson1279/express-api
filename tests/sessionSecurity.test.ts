@@ -40,6 +40,11 @@ test('sensitive route policies require managers; canonical commands retain owner
   expect(requiredRoles('/api/v1/agreements/a1/sign')).toContain('CUSTOMER');
   expect(requiredRoles('/api/v1/agreements/a1/download')).not.toContain('CUSTOMER');
   expect(requiredRoles('/api/v1/agreements')).not.toContain('CUSTOMER');
+  expect(requiredRoles('/api/v1/booking')).toContain('CUSTOMER');
+  expect(requiredRoles('/api/v1/booking/slots?date=2027-01-04')).toContain('CUSTOMER');
+  expect(requiredRoles('/api/v1/booking/j1/reschedule')).toContain('CUSTOMER');
+  expect(requiredRoles('/api/v1/booking/j1/cancel')).toContain('CUSTOMER');
+  expect(requiredRoles('/api/v1/booking/j1/other')).not.toContain('CUSTOMER');
 });
 test('events only reach the explicitly attributed tenant', () => {
   const a: any = { raw: { write: jest.fn() }, write: jest.fn() }, b: any = { raw: { write: jest.fn() }, write: jest.fn() };

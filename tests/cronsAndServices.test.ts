@@ -128,6 +128,9 @@ describe('Crons, HealthScore, Routing, and PestRisk Services (Express)', () => {
       await scheduledTasks[0].fn();
 
       expect(mPrismaClient.job.create).toHaveBeenCalledTimes(1);
+      // A visit the customer moved to another day is found by its first date.
+      const { where } = mPrismaClient.job.findFirst.mock.calls[0][0];
+      expect(where.OR).toEqual([{ scheduledStart: expect.any(Object) }, { originalStart: where.OR[0].scheduledStart }]);
       expect(mPrismaClient.notificationQueue.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({

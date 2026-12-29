@@ -1,3 +1,5 @@
+const mockCustomerBooking = jest.fn();
+jest.mock('../src/domains/dispatch/customerBooking', () => ({ customerBooking: (...args: any[]) => mockCustomerBooking(...args) }));
 import fs from 'fs';
 
 const mockPrisma: any = {
@@ -136,10 +138,18 @@ describe('Express API: customerController, AgreementController, and marketingCon
   describe('getOwnAccount', () => {
     it('looks the customer up by the signed-in user and leaves out staff-only records', async () => {
       const req = { user: { id: 'u9', tenantId: 't1', role: 'CUSTOMER' }, params: {}, query: { id: 'other' } } as any;
-      mockPrisma.customer.findFirst.mockResolvedValueOnce({ id: 'c9' });
+      mockPrisma.customer.findFirst.mockResolvedValueOnce({ id: 'c9', jobs: [{ id: 'j1' }, { id: 'j2' }] });
+      mockCustomerBooking.mockResolvedValueOnce(['j2']);
       const ok = mockReply(); ok.header = jest.fn(() => ok);
       await getOwnAccount(req, ok);
-      expect(ok.body).toEqual({ id: 'c9' });
+      expect(ok.body).toEqual({ id: 'c9', jobs: [{ id: 'j1', canChange: false }, { id: 'j2', canChange: true }] });
+      expect(mockCustomerBooking).toHaveBeenCalledWith(req.user, 'changeable');
+      // The home page still loads when that check fails.
+      mockPrisma.customer.findFirst.mockResolvedValueOnce({ id: 'c9', jobs: [{ id: 'j1' }] });
+      mockCustomerBooking.mockRejectedValueOnce(new Error('db'));
+      const partial = mockReply(); partial.header = jest.fn(() => partial);
+      await getOwnAccount(req, partial);
+      expect(partial.body.jobs).toEqual([{ id: 'j1', canChange: false }]);
       const query = mockPrisma.customer.findFirst.mock.calls.at(-1)[0];
       expect(query.where).toEqual({ userId: 'u9', user: { tenantId: 't1' } });
       expect(Object.keys(query.select).sort()).toEqual(['contracts', 'id', 'jobs', 'name', 'properties']);
