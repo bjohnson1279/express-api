@@ -78,7 +78,7 @@ export async function processNotificationQueue() {
             if (emailEnabled) {
               await notificationService.sendEmail(
                 notification.contactTarget,
-                'Servicing CRM Update',
+                notification.subject || 'Servicing CRM Update',
                 notification.messageContent,
                 undefined,
                 { customerId: notification.customerId }
