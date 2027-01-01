@@ -66,6 +66,7 @@ import hrRoutes from './domains/hr/hrRoutes';
 import analyticsRoutes from './domains/analytics/analyticsRoutes';
 
 // Shared
+import { trackRequests, releaseRequests } from './shared/afterResponse';
 import { verifyToken, requireRole } from './shared/middleware/authMiddleware';
 import { apiLimiter } from './shared/middleware/rateLimiter';
 import { usageMetering } from './shared/middleware/usageMetering';
@@ -86,6 +87,7 @@ fastify.addHook('onRoute', (route) => {
 
 export async function startFastify(options: { listen?: boolean } = { listen: true }) {
   await verifyDatabaseRoles();
+  trackRequests(fastify);
   fastify.addHook('onRequest', (req, reply, done) => databaseContext.run({ jwt: req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined }, done));
   await fastify.register(fastifyCors,{exposedHeaders:['X-Page-Limit','X-Has-More','X-Next-Cursor']});
   await fastify.register(fastifyMultipart);
@@ -116,6 +118,7 @@ export async function startFastify(options: { listen?: boolean } = { listen: tru
   fastify.addHook('preSerialization', async (req, reply, payload) => JSON.parse(JSON.stringify(payload, (key, value) => ['password_hash','passwordHash'].includes(key) ? undefined : value)));
   fastify.addHook('onResponse', usageMetering);
   fastify.addHook('onResponse', auditMiddleware);
+  releaseRequests(fastify);
 
   fastify.addHook('onRequest', async (req: any, reply) => {
     const route = req.url.split('?')[0].replace(/\/$/, '');
