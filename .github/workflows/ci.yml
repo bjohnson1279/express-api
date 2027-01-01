@@ -30,3 +30,27 @@ jobs:
       - run: npx tsc --noEmit
       - name: Run required tests with coverage floors
         run: npm test -- --runInBand
+
+  lambda-image:
+    name: Lambda image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --target lambda -t express-lambda .
+      # The AWS base image includes Lambda's local emulator. /health and an unknown
+      # worker job need no database, and prove that both handlers load and answer.
+      - name: Invoke the HTTP and worker handlers
+        run: |
+          set -euo pipefail
+          env="-e DATABASE_URL=postgresql://u:p@127.0.0.1/db -e AUTH_DATABASE_URL=postgresql://u:p@127.0.0.1/db -e WORKER_DATABASE_URL=postgresql://u:p@127.0.0.1/db -e JWT_SECRET=ci"
+          docker run -d --name http --read-only --tmpfs /tmp -p 9001:8080 $env express-lambda
+          docker run -d --name worker --read-only --tmpfs /tmp -p 9002:8080 $env express-lambda dist/workerLambda.handler
+          docker run -d --name ws --read-only --tmpfs /tmp -p 9003:8080 $env express-lambda dist/wsLambda.handler
+          invoke() { curl -sS --retry 10 --retry-all-errors --retry-delay 1 "http://localhost:$1/2015-03-31/functions/function/invocations" -d "$2"; echo; }
+          invoke 9001 '{"version":"2.0","rawPath":"/health","headers":{},"requestContext":{"http":{"method":"GET","sourceIp":"192.0.2.1"}}}' | tee /dev/stderr | grep -q '"statusCode":200'
+          invoke 9002 '{"job":"none"}' | tee /dev/stderr | grep -q 'Unknown worker job'
+          invoke 9003 '{"requestContext":{}}' | tee /dev/stderr | grep -q 'Missing connectionId'
+      - name: Container logs
+        if: failure()
+        run: for c in http worker ws; do docker logs "$c" || true; done

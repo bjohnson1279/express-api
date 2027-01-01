@@ -5,6 +5,9 @@ import { eventBus } from '../comms/eventBus';
 const routes: FastifyPluginAsync = async (fastify, opts) => {
 
 fastify.get('/', (req: FastifyRequest, reply: FastifyReply) => {
+  // API Gateway buffers responses, so a stream would only hang until the Lambda
+  // times out. 204 tells EventSource to stop instead of reconnecting for ever.
+  if (process.env.RUNTIME_MODE === 'lambda') return reply.code(204).send();
   reply.hijack();
   reply.raw.writeHead(200, {
     'Content-Type': 'text/event-stream',

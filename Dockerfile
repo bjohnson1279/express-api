@@ -20,12 +20,21 @@ COPY . .
 RUN NODE_OPTIONS=--max-old-space-size=1024 npm run build
 
 # Target: AWS Lambda Container Image (build with: docker build --target lambda .)
-FROM base AS lambda
-RUN apk add --no-cache python3 make g++ cmake autoconf automake libtool
-RUN npm install --no-save aws-lambda-ric
+# Built on AWS's own Node image, which already holds the Lambda runtime client
+# and the local emulator, so nothing has to be compiled for Alpine.
+FROM public.ecr.aws/lambda/nodejs:24 AS lambda
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY prisma ./prisma/
+COPY prisma.config.ts ./
+RUN npx prisma generate
+COPY . .
+RUN NODE_OPTIONS=--max-old-space-size=1024 npm run build && npm prune --omit=dev
+# Lambda turns off require() of ES modules, which Node 24 allows and pdfkit needs.
+ENV NODE_OPTIONS=--experimental-require-module
+ENV NODE_ENV=production
 ENV RUNTIME_MODE=lambda
 ENV ENABLE_BACKGROUND_JOBS=false
-ENTRYPOINT ["npx", "aws-lambda-ric"]
 CMD ["dist/lambda.handler"]
 
 # Default target (last stage): Single-server / Docker container mode

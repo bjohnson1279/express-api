@@ -1,5 +1,6 @@
 import awsLambdaFastify from '@fastify/aws-lambda';
 import { startFastify } from './index';
+import { afterResponseWork } from './shared/afterResponse';
 
 type LambdaProxy = (event: any, context: any) => Promise<any>;
 
@@ -13,6 +14,8 @@ async function getProxy(): Promise<LambdaProxy> {
       awsLambdaFastify(app, {
         binaryMimeTypes: ['application/pdf', 'application/octet-stream', 'image/*'],
         callbackWaitsForEmptyEventLoop: false,
+        // startFastify returns a started app, and decorating one throws. Nothing reads req.awsLambda.
+        decorateRequest: false,
       })
     );
   }
@@ -24,7 +27,9 @@ export async function handler(event: any, context: any) {
     context.callbackWaitsForEmptyEventLoop = false;
   }
   const proxy = await getProxy();
-  return proxy(event, context);
+  const response = await proxy(event, context);
+  await afterResponseWork();
+  return response;
 }
 
 export function resetLambdaHandlerForTest() {
