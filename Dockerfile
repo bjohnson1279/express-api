@@ -30,6 +30,8 @@ COPY prisma.config.ts ./
 RUN npx prisma generate
 COPY . .
 RUN NODE_OPTIONS=--max-old-space-size=1024 npm run build && npm prune --omit=dev
+# Lambda turns off require() of ES modules, which Node 24 allows and pdfkit needs.
+ENV NODE_OPTIONS=--experimental-require-module
 ENV NODE_ENV=production
 ENV RUNTIME_MODE=lambda
 ENV ENABLE_BACKGROUND_JOBS=false
